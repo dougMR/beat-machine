@@ -132,6 +132,24 @@
                                 <!-- populated by src/ui/samplePanel.js -->
                             </ul>
                         </div>
+
+                        <div id="user-samples-panel" class="hidden">
+                            <legend>My samples</legend>
+                            <span class="close">x</span>
+                            <div class="user-samples-actions">
+                                <button id="user-samples-add">Add files…</button>
+                                <button id="user-samples-use">Use on pads</button>
+                                <input id="user-samples-input" type="file" accept="audio/*" multiple hidden />
+                            </div>
+                            <p class="hint">
+                                Or drop audio files on the pads. Files stay on this
+                                computer, saved in this browser.
+                            </p>
+                            <p class="status" aria-live="polite"></p>
+                            <ul>
+                                <!-- populated by src/ui/userSamplesPanel.js -->
+                            </ul>
+                        </div>
                     </div>
                     <div id="code-controls">
                         <select id="export-loops" title="Loops to export">

@@ -25,6 +25,21 @@ const serve = () =>
   });
 
 const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log('ok -', m); };
+
+// A 16-bit mono WAV: optional silent lead-in, then a decaying sine.
+const makeWav = ({ seconds = 0.5, silenceMs = 0, freq = 220, rate = 44100 } = {}) => {
+  const n = Math.round(seconds * rate), lead = Math.round((silenceMs / 1000) * rate);
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8);
+  buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write('data', 36); buf.writeUInt32LE(n * 2, 40);
+  for (let i = lead; i < n; i++) {
+    const t = (i - lead) / rate;
+    buf.writeInt16LE(Math.round(Math.sin(2 * Math.PI * freq * t) * 0.5 * Math.exp(-t * 4) * 32767), 44 + i * 2);
+  }
+  return buf;
+};
 (async () => {
   const server = await serve();
   const BASE = `http://127.0.0.1:${server.address().port}`;
@@ -42,7 +57,8 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
 
   assert(await page.locator('#keys .key').count() === 11, '11 pad keys rendered');
   assert(await page.locator('#presets-select option').count() === 7, 'presets populated');
-  assert(await page.locator('#library-select option').count() === 4, 'libraries populated');
+  const libOptions = await page.locator('#library-select option').evaluateAll(os => os.map(o => o.value));
+  assert(libOptions.join() === ',standard,joes,beatbox,manage-user-samples', `libraries populated, "Manage my samples…" last (${libOptions.join()})`);
 
   // record a hit while editing
   await page.keyboard.press('KeyE');
@@ -432,6 +448,91 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   assert(s.notes === 1 && s.bpm === 100, 'unknown samples are skipped, the rest of the song loads');
   assert(alerts.length === 1 && /2 samples you don't have/.test(alerts[0]) && /nope\.wav/.test(alerts[0]) && /My Kick/.test(alerts[0]),
     `missing samples are named in an alert (${JSON.stringify(alerts[0])})`);
+
+  // user samples ("My samples"): import, persistence, song codes, removal, drop
+  const userState = () => page.evaluate(async () => {
+    const reg = await import('/src/data/libraries.js');
+    const engine = await import('/src/audio/engine.js');
+    const { state } = await import('/src/store.js');
+    const mine = reg.samplesInLibrary('user');
+    return { names: mine.map(s => s.name), durations: mine.map(s => engine.buffer(s.id)?.duration ?? 0),
+             pads: state.activeSampleIds.map(id => reg.sampleById(id).name), libs: reg.allLibraries().map(l => l.id) };
+  });
+  const statusText = () => page.textContent('#user-samples-panel .status');
+  const waitStatus = (re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector('#user-samples-panel .status').textContent), re.source);
+  await vol('song.clearNotes()'); // empty track: imports go straight onto the pads
+  const padsBefore = (await userState()).pads.join();
+  await page.selectOption('#library-select', 'manage-user-samples');
+  assert(await page.locator('#user-samples-panel li.empty').count() === 1 && await page.inputValue('#library-select') === '' && (await userState()).pads.join() === padsBefore,
+    '"Manage my samples…" opens the panel (empty), leaves pads alone and resets the select');
+  await page.setInputFiles('#user-samples-input', [
+    { name: 'test_kick.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 0.5, silenceMs: 50 }) },
+    { name: 'long-tone.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 12, freq: 110 }) },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') },
+    { name: 'broken.wav', mimeType: 'audio/wav', buffer: Buffer.from('RIFF definitely not audio') },
+  ]);
+  await waitStatus(/Added|Skipped/);
+  let st = await statusText();
+  assert(/Added 2\./.test(st) && /notes\.txt: not an audio file/.test(st) && /broken\.wav: this browser can't decode it/.test(st) && /long tone: cut to 10s/.test(st),
+    `import report (${st})`);
+  let us = await userState();
+  assert(us.names.join() === 'test kick,long tone' && us.libs.includes('user') && await page.locator('#library-select option[value=user]').count() === 1,
+    'files become a "My samples" library, named from their filenames');
+  assert(Math.abs(us.durations[0] - 0.451) < 0.003, `leading silence trimmed (${us.durations[0].toFixed(4)}s from 0.5s with 50ms lead-in)`);
+  assert(Math.abs(us.durations[1] - 10) < 0.001, `long file capped at 10s (${us.durations[1]}s)`);
+  assert(us.pads.join() === 'test kick,long tone' && await page.locator('#keys .key .sound').first().textContent() === 'test kick',
+    'empty track: imported samples go onto the pads');
+  await page.setInputFiles('#user-samples-input', [{ name: 'again.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 0.5, silenceMs: 50 }) }]);
+  await waitStatus(/already added/);
+  assert((await userState()).names.length === 2, 'the same audio under another name is not added twice');
+  const nameInput = page.locator('#user-samples-panel li .name').first();
+  await nameInput.fill('Big Kick');
+  await nameInput.press('Enter');
+  await page.waitForTimeout(100);
+  assert(await page.locator('#keys .key .sound').first().textContent() === 'Big Kick', 'renaming updates the pad');
+
+  await vol('song.addNote(state.activeSampleIds[0], 0.25); song.addNote(state.activeSampleIds[1], 0.5)');
+  const userCode = JSON.parse(await vol('return actions.getSongCode()'));
+  assert(userCode.notes.every(n => /^user:[0-9a-f]{16}$/.test(n.audioSrc)) && userCode.notes.some(n => n.name === 'Big Kick'),
+    'song code references user samples by content hash, with the name');
+  const userPeak = await page.evaluate(async () => {
+    const { renderMix } = await import('/src/audio/exportWav.js');
+    const d = (await renderMix({ loops: 1 })).getChannelData(0); let p = 0; for (const x of d) p = Math.max(p, Math.abs(x)); return p;
+  });
+  assert(userPeak > 0.1, `WAV export includes user samples (peak ${userPeak.toFixed(2)})`);
+
+  await page.reload();
+  let restored = [];
+  for (let i = 0; i < 50; i++) {
+    us = await userState();
+    restored = us.names;
+    if (us.names.length === 2 && us.durations.every(d => d > 0)) break;
+    await page.waitForTimeout(100);
+  }
+  assert(restored.join() === 'Big Kick,long tone' && us.durations.every(d => d > 0), 'samples, names and audio survive a reload');
+  let missing = await vol('return actions.loadSong(arg).missing', JSON.stringify(userCode));
+  assert(missing.length === 0 && (await S()).notes === 2, 'song code with user samples loads after reload');
+  const byName = { ...userCode, notes: userCode.notes.map(n => n.name === 'Big Kick' ? { ...n, audioSrc: 'user:ffffffffffffffff' } : n) };
+  missing = await vol('return actions.loadSong(arg).missing', JSON.stringify(byName));
+  assert(missing.length === 0 && (await S()).notes === 2, 'a changed file still matches by name');
+
+  await page.selectOption('#library-select', 'manage-user-samples');
+  await page.locator('#user-samples-panel li .remove').nth(1).click(); // notes use it: confirm is accepted
+  await page.waitForTimeout(200);
+  us = await userState();
+  assert(us.names.join() === 'Big Kick' && !us.pads.includes('long tone') && (await S()).notes === 1, 'removing a sample takes it off the pads and the track');
+  await page.reload();
+  await page.waitForTimeout(500);
+  assert((await userState()).names.join() === 'Big Kick', 'removal persists across a reload');
+
+  await page.evaluate((bytes) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(bytes)], 'dropped.wav', { type: 'audio/wav' }));
+    const zone = document.querySelector('#drumpad');
+    for (const type of ['dragover', 'drop']) zone.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, [...makeWav({ seconds: 0.2, freq: 440 })]);
+  await waitStatus(/Added 1/);
+  assert((await userState()).names.join() === 'Big Kick,dropped', 'dropping a file on the pads imports it');
 
   // walkthrough
   await page.locator('body').click({ position: { x: 5, y: 5 } });

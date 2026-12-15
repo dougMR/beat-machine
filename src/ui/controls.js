@@ -5,6 +5,9 @@ import { PRESETS } from "../data/presets.js";
 import { hasClip } from "../core/clipboard.js";
 import * as actions from "../actions.js";
 import { $, flash, blurActive } from "./dom.js";
+import { openUserSamples } from "./userSamplesPanel.js";
+
+const MANAGE_USER_SAMPLES = "manage-user-samples";
 
 const lights = {
     beat: $("#beat-light"),
@@ -78,11 +81,17 @@ export const initControls = () => {
     const fillLibraries = () => {
         librarySelect.length = 1; // keep the "sample library" placeholder
         fillSelect(librarySelect, allLibraries().map((lib) => [lib.id, lib.name]));
+        fillSelect(librarySelect, [[MANAGE_USER_SAMPLES, "Manage my samples…"]]);
     };
     fillLibraries();
     on("libraries", fillLibraries);
     onSelect("#presets-select", (name) => name && loadSongSafely(PRESETS[name]));
-    onSelect("#library-select", (libId) => libId && actions.loadLibrary(libId));
+    onSelect("#library-select", (libId) => {
+        if (libId === MANAGE_USER_SAMPLES) {
+            librarySelect.value = ""; // an action, not a library: don't leave it selected
+            openUserSamples();
+        } else if (libId) actions.loadLibrary(libId);
+    });
     onSelect("#quantize-frequency", actions.setQuantizePrecision);
     onSelect("#lightshow", actions.setLightshow);
 

@@ -150,18 +150,23 @@ export const clearSelection = () => {
 };
 
 // ---------- song code (JSON import/export) ----------
-// Format: { bpm, measures, notes: [{ audioSrc, fraction, volume? }] }
+// Format: { bpm, measures, notes: [{ audioSrc, name?, fraction, volume? }] }
+// User samples: audioSrc is "user:<content hash>" and name is included.
 // Legacy notes may carry `ms` instead of `fraction`.
 
 export const serializeSong = () =>
     JSON.stringify({
         bpm: state.bpm,
         measures: state.measures,
-        notes: state.notes.map((n) => ({
-            audioSrc: sampleById(n.sampleId).src,
-            fraction: n.fraction,
-            ...(n.volume !== undefined && { volume: n.volume }),
-        })),
+        notes: state.notes.map((n) => {
+            const sample = sampleById(n.sampleId);
+            return {
+                audioSrc: sample.src,
+                ...(sample.hash && { name: sample.name }), // user sample: name is the fallback match
+                fraction: n.fraction,
+                ...(n.volume !== undefined && { volume: n.volume }),
+            };
+        }),
     });
 
 export const parseSong = (code) => {

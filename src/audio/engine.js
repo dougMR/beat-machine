@@ -12,6 +12,10 @@ export const now = () => ctx.currentTime;
 export const sampleRate = () => ctx.sampleRate;
 export const buffer = (id) => buffers.get(id); // decoded AudioBuffer, for offline rendering
 
+// User samples: decode bytes (detaches the ArrayBuffer passed in) and bind a buffer to an id.
+export const decode = (arrayBuffer) => ctx.decodeAudioData(arrayBuffer);
+export const setBuffer = (id, audioBuffer) => buffers.set(id, audioBuffer);
+
 // Seconds between "scheduled at t" and "heard at t".
 export const outputLatency = () => (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
 

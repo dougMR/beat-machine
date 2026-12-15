@@ -51,6 +51,7 @@ export const initPads = () => {
         render();
         renderSelection();
     });
+    on("libraries", render); // a sample was renamed
     on("selection", renderSelection);
     on("hit", ({ sampleId }) => flash(keyEls.get(sampleId), "playing"));
 };
