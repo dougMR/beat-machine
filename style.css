@@ -401,6 +401,11 @@ button.on {
     text-transform: uppercase;
     color: #ffc600;
 }
+.key.selected {
+    /* matches .beat-icon.selected so pad and note read as linked */
+    border-color: yellowgreen;
+    box-shadow: 0 0 0.75rem yellowgreen;
+}
 .key.playing {
     transform: scale(1.1);
     border-color: #ffc600;

@@ -1,6 +1,7 @@
 // Drum pad: one key per active sample, mapped to the home keyboard row.
 import { state, on } from "../store.js";
 import { sampleById } from "../data/libraries.js";
+import { getNotes } from "../core/song.js";
 import { triggerSample } from "../actions.js";
 import { $, el, flash } from "./dom.js";
 
@@ -39,7 +40,17 @@ const render = () => {
     keysEl.replaceChildren(...keys);
 };
 
+// Highlight the pads of samples that have a selected note in the track.
+const renderSelection = () => {
+    const selectedSamples = new Set(getNotes(state.selected).map((n) => n.sampleId));
+    for (const [sampleId, key] of keyEls) key.classList.toggle("selected", selectedSamples.has(sampleId));
+};
+
 export const initPads = () => {
-    on("samples", render);
+    on("samples", () => {
+        render();
+        renderSelection();
+    });
+    on("selection", renderSelection);
     on("hit", ({ sampleId }) => flash(keyEls.get(sampleId), "playing"));
 };

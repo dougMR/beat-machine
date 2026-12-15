@@ -64,7 +64,10 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   s = await S();
   const counts = await page.evaluate(() => [window.__hits, window.__grid]);
   assert(s.playing && s.position > 0.1, `playing, position ${s.position.toFixed(3)}`);
-  assert(counts[0] > 5 && counts[1] >= 6, `hits ${counts[0]}, grid ${counts[1]}`);
+  // 16th grid events must match how far the playhead moved (2 measures = 32 sixteenths),
+  // independent of how long audio took to start on this machine
+  const expectedGrid = Math.floor(s.position * 32) + 1;
+  assert(counts[0] > 0 && Math.abs(counts[1] - expectedGrid) <= 1, `hits ${counts[0]}, grid ${counts[1]} (expected ~${expectedGrid})`);
   console.log('   counter:', await page.locator('#counter').textContent());
   // tempo + measures while playing
   await page.locator('#tempo-slider').fill('150');
@@ -114,9 +117,21 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   s = await S();
   const before = s.notes, sel = s.selected.length;
   assert(sel > 0 && sel < before, `marquee selected ${sel}/${before}`);
+  const padHighlight = () => page.evaluate(async () => {
+    const { state } = await import('/src/store.js');
+    const { getNotes } = await import('/src/core/song.js');
+    const want = [...new Set(getNotes(state.selected).map(n => n.sampleId))].map(String).sort();
+    const keys = [...document.querySelectorAll('#keys .key')];
+    const got = state.activeSampleIds.filter((id, i) => keys[i].classList.contains('selected')).map(String).sort();
+    return { want, got };
+  });
+  let hi = await padHighlight();
+  assert(hi.want.length > 0 && hi.want.join() === hi.got.join(), `pads highlighted for selected notes' samples (${hi.got.length})`);
   await page.keyboard.press('KeyX');
   s = await S();
   assert(s.notes === before - sel, 'X cuts selection');
+  hi = await padHighlight();
+  assert(hi.got.length === 0, 'pad highlights clear when selection is gone');
   await page.keyboard.press('Digit0');
   await page.keyboard.press('KeyV');
   assert((await S()).notes === before, 'V pastes cut notes back at playhead');
@@ -182,6 +197,75 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   await page.keyboard.type('xr ');
   s = await S();
   assert(!s.recording && !s.playing && s.notes === 1, 'shortcuts ignored while typing');
+
+  // undo / redo
+  const undoKey = 'Control+KeyZ', redoKey = 'Control+Shift+KeyZ';
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.selectOption('#presets-select', 'beat-6');
+  const base = await S();
+  await page.keyboard.press('KeyE');
+  await page.keyboard.press('KeyA');
+  assert((await S()).notes === base.notes + 1, 'edit hit adds a note');
+  await page.keyboard.press(undoKey);
+  assert((await S()).notes === base.notes, 'undo removes the added note');
+  await page.keyboard.press(redoKey);
+  assert((await S()).notes === base.notes + 1, 'shift+undo redoes');
+  await page.keyboard.press(undoKey);
+  await page.keyboard.press('Control+KeyY');
+  assert((await S()).notes === base.notes + 1, 'ctrl+Y redoes');
+  await page.keyboard.press(undoKey);
+  assert((await S()).notes === base.notes, 'back to preset');
+
+  // one slider drag = one step
+  for (const v of ['100', '110', '130']) await page.locator('#tempo-slider').fill(v);
+  assert((await S()).bpm === 130, 'tempo changed');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press(undoKey);
+  s = await S();
+  assert(s.bpm === base.bpm && await page.locator('#tempo-slider').inputValue() === String(base.bpm), 'one undo reverts a whole slider drag (slider synced)');
+
+  // measures change and its undo keep notes exactly where they were
+  const fractions = () => page.evaluate(async () => (await import('/src/store.js')).state.notes.map(n => n.fraction).join());
+  const f0 = await fractions();
+  await page.locator('#measures-slider').fill('3');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press(undoKey);
+  assert((await S()).measures === base.measures && await fractions() === f0, 'undo measures restores exact note positions');
+
+  // destructive sample changes are undoable
+  await page.selectOption('#library-select', 'beatbox');
+  assert((await S()).notes === 0, 'library switch dropped notes');
+  await page.keyboard.press(undoKey);
+  s = await S();
+  assert(s.notes === base.notes && s.activeSampleIds.join() === base.activeSampleIds.join(), 'undo library switch restores notes and samples');
+
+  // cut + paste undo
+  await page.keyboard.press('KeyX'); // nothing selected -> confirm clear all (auto-accepted)
+  assert((await S()).notes === 0, 'clear all');
+  await page.keyboard.press(undoKey);
+  assert((await S()).notes === base.notes, 'undo clear all');
+  // clipboard holds the whole track; pasting it at 0 replaces identical notes with new ones
+  const noteIds = () => page.evaluate(async () => (await import('/src/store.js')).state.notes.map(n => n.id).join());
+  const idsBefore = await noteIds();
+  await page.keyboard.press('Digit0');
+  await page.keyboard.press('KeyV');
+  assert(await noteIds() !== idsBefore, 'paste replaced notes');
+  await page.keyboard.press(undoKey);
+  assert(await noteIds() === idsBefore, 'undo paste restores the original notes');
+  await page.keyboard.press('KeyE');
+
+  // a whole recording pass undoes as one step, while playing
+  await page.keyboard.press('KeyR');
+  for (const k of ['KeyA', 'KeyS', 'KeyD']) { await page.waitForTimeout(150); await page.keyboard.press(k); }
+  await page.waitForTimeout(100);
+  await page.keyboard.press('Space');
+  assert((await S()).notes === base.notes + 3, 'recording pass added 3 notes');
+  await page.keyboard.press(undoKey);
+  assert((await S()).notes === base.notes, 'one undo removes the whole recording pass');
+  // undo all the way back (fewer than 100 steps in this test), then past the start
+  for (let i = 0; i < 120; i++) await page.keyboard.press(undoKey);
+  s = await S();
+  assert(s.notes === 0 && s.bpm === 120 && s.measures === 2 && s.activeSampleIds.length === 11, 'undo reaches the start-up state and stops there');
 
   // walkthrough
   await page.locator('body').click({ position: { x: 5, y: 5 } });

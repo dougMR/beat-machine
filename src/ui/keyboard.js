@@ -26,9 +26,20 @@ const isTyping = (target) =>
 
 export const initKeyboard = () => {
     window.addEventListener("keydown", (event) => {
-        // Leave browser shortcuts (Cmd/Ctrl+C etc.) and text fields alone
+        if (isTyping(event.target)) return; // text fields keep their own undo etc.
+
+        // Undo: Cmd/Ctrl+Z. Redo: Shift+Cmd/Ctrl+Z or Ctrl+Y. Repeats when held.
+        if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+            const redo = (event.code === "KeyZ" && event.shiftKey) || (event.code === "KeyY" && event.ctrlKey);
+            if (event.code === "KeyZ" || redo) {
+                event.preventDefault();
+                redo ? actions.redo() : actions.undo();
+                return;
+            }
+        }
+
+        // Leave other browser shortcuts (Cmd/Ctrl+C etc.) alone
         if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
-        if (isTyping(event.target)) return;
         held.add(event.code);
 
         // Q+L: lock quantized positions into the notes

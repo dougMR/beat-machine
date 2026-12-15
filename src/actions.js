@@ -5,6 +5,8 @@ import * as transport from "./audio/transport.js";
 import * as song from "./core/song.js";
 import * as samples from "./core/samples.js";
 import * as clipboard from "./core/clipboard.js";
+import * as history from "./core/history.js";
+import { withHistory } from "./core/history.js";
 import { mod1 } from "./core/timing.js";
 import { sampleById } from "./data/libraries.js";
 import { PRESETS } from "./data/presets.js";
@@ -20,10 +22,14 @@ export const rewind = () => transport.seek(0);
 
 export const seek = (fraction) => transport.seek(fraction);
 
+// Each recording pass is one undo step.
+let recordingPass = 0;
+
 export const toggleRecording = () => {
     if (state.recording) {
         set({ recording: false }, "modes");
     } else {
+        recordingPass++;
         set({ recording: true }, "modes");
         transport.play();
     }
@@ -39,20 +45,22 @@ export const toggleEditing = () => {
 export const setTempo = (bpm) => {
     bpm = Number(bpm);
     if (!(bpm > 0) || bpm === state.bpm) return;
-    transport.retime(() => set({ bpm }, "timing"));
+    withHistory("tempo", () => transport.retime(() => set({ bpm }, "timing")));
 };
 
 export const setMeasures = (measures) => {
     measures = Number(measures);
     const old = state.measures;
     if (!(measures > 0) || measures === old) return;
-    transport.retime(
-        () => {
-            song.rescaleNotes(old / measures);
-            set({ measures }, "timing");
-            emit("notes");
-        },
-        (p) => (mod1(p) * old) / measures
+    withHistory("measures", () =>
+        transport.retime(
+            () => {
+                song.rescaleNotes(old / measures);
+                set({ measures }, "timing");
+                emit("notes");
+            },
+            (p) => (mod1(p) * old) / measures
+        )
     );
 };
 
@@ -73,7 +81,7 @@ export const setQuantizePrecision = (precision) => {
 };
 
 export const lockQuantized = () => {
-    song.lockQuantized();
+    withHistory(null, song.lockQuantized);
     notesChanged();
 };
 
@@ -87,7 +95,10 @@ export const triggerSample = (sampleId) => {
     engine.play(sampleId);
     emit("hit", { sampleId });
     if (state.recording || state.editing) {
-        song.addNote(sampleId, transport.getPosition());
+        const position = transport.getPosition();
+        const add = () => song.addNote(sampleId, position);
+        if (state.recording) withHistory(`record:${recordingPass}`, add, { window: Infinity });
+        else withHistory(null, add);
         notesChanged();
     }
 };
@@ -119,7 +130,7 @@ export const setSelection = (ids) => {
 
 export const moveSelected = (delta) => {
     const ids = [...state.selected];
-    song.moveNotes(ids, delta);
+    withHistory(null, () => song.moveNotes(ids, delta));
     song.clearSelection();
     notesChanged();
 };
@@ -131,7 +142,7 @@ export const copy = () => clipboard.copyNotes(selectedOrAll());
 
 export const paste = () => {
     if (!clipboard.hasClip()) return;
-    clipboard.pasteAt(transport.getPosition());
+    withHistory(null, () => clipboard.pasteAt(transport.getPosition()));
     song.clearSelection();
     notesChanged();
 };
@@ -142,7 +153,7 @@ export const cut = () => {
     if (state.selected.size === 0 && !window.confirm("Clear the whole track?")) return;
     const notes = selectedOrAll();
     clipboard.copyNotes(notes);
-    song.removeNotes(notes.map((n) => n.id));
+    withHistory(null, () => song.removeNotes(notes.map((n) => n.id)));
     emit("cleared");
     notesChanged();
 };
@@ -153,16 +164,18 @@ const confirmDropMany = () =>
     window.confirm("This will deactivate any in-use samples, and remove them from the track.");
 
 export const loadLibrary = (libId) => {
-    samples.loadLibrary(libId, confirmDropMany);
+    withHistory(null, () => samples.loadLibrary(libId, confirmDropMany));
     notesChanged();
 };
 
 // Returns whether the sample ended up active.
 export const setSampleActive = (sampleId, active) => {
-    if (active) return samples.activateSample(sampleId);
+    if (active) return withHistory(null, () => samples.activateSample(sampleId));
     const name = sampleById(sampleId).name;
-    const ok = samples.deactivateSample(sampleId, () =>
-        window.confirm(`Do you want to remove all occurrences of ${name} from the track?`)
+    const ok = withHistory(null, () =>
+        samples.deactivateSample(sampleId, () =>
+            window.confirm(`Do you want to remove all occurrences of ${name} from the track?`)
+        )
     );
     notesChanged();
     return !ok;
@@ -174,15 +187,39 @@ export const getSongCode = () => song.serializeSong();
 
 export const loadSong = (code) => {
     const parsed = song.parseSong(code); // throws on bad input
-    transport.retime(() => {
-        song.clearNotes();
-        song.clearSelection();
-        set({ bpm: parsed.bpm, measures: parsed.measures }, "timing");
-        samples.setActiveSamples(parsed.notes.map((n) => n.sampleId));
-        song.addNotes(parsed.notes);
-    }, () => 0);
+    withHistory(null, () =>
+        transport.retime(() => {
+            song.clearNotes();
+            song.clearSelection();
+            set({ bpm: parsed.bpm, measures: parsed.measures }, "timing");
+            samples.setActiveSamples(parsed.notes.map((n) => n.sampleId));
+            song.addNotes(parsed.notes);
+        }, () => 0)
+    );
 };
 
 export const loadPreset = (name) => {
     if (PRESETS[name]) loadSong(PRESETS[name]);
 };
+
+// ---------- undo / redo ----------
+
+// Put a history snapshot back without interrupting playback.
+const restoreSnapshot = (snap) => {
+    const oldMeasures = state.measures;
+    transport.retime(
+        () => {
+            state.notes = snap.notes.map((n) => ({ ...n }));
+            state.selected = new Set();
+            state.activeSampleIds = [...snap.activeSampleIds];
+            set({ bpm: snap.bpm, measures: snap.measures }, "timing");
+            emit("samples");
+            emit("notes");
+            emit("selection");
+        },
+        (p) => (mod1(p) * oldMeasures) / snap.measures
+    );
+};
+
+export const undo = () => history.undo(restoreSnapshot);
+export const redo = () => history.redo(restoreSnapshot);
