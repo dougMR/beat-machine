@@ -76,6 +76,8 @@ export const setQuantizePrecision = (precision) => {
     precision = Number(precision);
     if (![4, 8, 16].includes(precision)) return;
     state.quantizePrecision = precision;
+    // Choosing a precision means "quantize to this"
+    if (!state.quantizeOn) set({ quantizeOn: true }, "modes");
     emit("notes");
     notesChanged();
 };

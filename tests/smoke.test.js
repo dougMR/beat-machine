@@ -104,8 +104,18 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   // quantize via light click (was a ReferenceError)
   await page.click('#quantize-light');
   assert((await S()).quantizeOn, 'Q light toggles quantize');
+  await page.click('#quantize-light');
+  assert(!(await S()).quantizeOn, 'Q light toggles quantize off');
+  // choosing a precision turns quantize on and snaps to it
   await page.selectOption('#quantize-frequency', '8');
-  assert((await S()).quantizePrecision === 8, 'quantize precision set');
+  s = await S();
+  const snapped = await page.evaluate(async () => {
+    const { state } = await import('/src/store.js');
+    return state.notes.every(n => { const left = parseFloat(document.querySelector(`.beat-icon[data-id="${n.id}"]`).style.left) / 100;
+      return n.fraction >= 1 || Math.abs(left * state.measures * 8 - Math.round(left * state.measures * 8)) < 1e-6; });
+  });
+  assert(s.quantizePrecision === 8 && s.quantizeOn && snapped && (await page.getAttribute('#quantize-light', 'class')).includes('on'),
+    'choosing a precision turns quantize on (light on, icons on 8ths)');
   await page.click('#quantize-light');
 
   // marquee select left half of track, copy, cut, paste
