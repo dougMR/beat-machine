@@ -1,0 +1,31 @@
+// Entry point. Layers (each only imports from the ones above it):
+//   store -> data -> core -> audio -> actions -> ui -> main
+import * as engine from "./audio/engine.js";
+import { loadLibrary } from "./core/samples.js";
+import { SAMPLES, TICK, DEFAULT_LIBRARY } from "./data/libraries.js";
+import { initPads } from "./ui/pads.js";
+import { initTrack } from "./ui/track.js";
+import { initTrackInput } from "./ui/trackInput.js";
+import { initControls } from "./ui/controls.js";
+import { initSamplePanel } from "./ui/samplePanel.js";
+import { initLightshow } from "./ui/lightshow.js";
+import { initKeyboard } from "./ui/keyboard.js";
+import { initHelp } from "./ui/help.js";
+
+engine.load([...SAMPLES, TICK]);
+
+// The AudioContext can only start after a user gesture.
+const unlockAudio = () => engine.resume();
+window.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });
+window.addEventListener("keydown", unlockAudio, { once: true, capture: true });
+
+initPads();
+initTrack();
+initTrackInput();
+initControls();
+initSamplePanel();
+initLightshow();
+initKeyboard();
+initHelp();
+
+loadLibrary(DEFAULT_LIBRARY);

@@ -1,0 +1,58 @@
+// Web Audio playback: decoded buffers, sample-accurate scheduling, overlapping hits.
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const ctx = new AudioCtx({ latencyHint: "interactive" });
+
+const master = ctx.createGain();
+master.connect(ctx.destination);
+
+const buffers = new Map(); // id -> AudioBuffer
+const pending = new Map(); // source -> start time, for sources scheduled in the future
+
+export const now = () => ctx.currentTime;
+
+// Seconds between "scheduled at t" and "heard at t".
+export const outputLatency = () => (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+
+// Browsers start the context suspended until a user gesture.
+export const resume = () => (ctx.state === "suspended" ? ctx.resume() : Promise.resolve());
+
+export const setVolume = (value) => {
+    master.gain.value = value;
+};
+
+export const load = (entries) =>
+    Promise.all(
+        entries.map(async ({ id, src }) => {
+            try {
+                const res = await fetch(src);
+                if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+                buffers.set(id, await ctx.decodeAudioData(await res.arrayBuffer()));
+            } catch (err) {
+                console.error(`Failed to load sample ${src}:`, err);
+            }
+        })
+    );
+
+export const play = (id, when = 0) => {
+    const buffer = buffers.get(id);
+    if (!buffer) return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(master);
+    const start = Math.max(when, ctx.currentTime);
+    source.start(start);
+    if (start > ctx.currentTime) {
+        pending.set(source, start);
+        source.onended = () => pending.delete(source);
+    }
+};
+
+// Drop anything scheduled that hasn't started yet (on seek, stop, retime).
+// Sounds already ringing are left to finish.
+export const cancelScheduled = () => {
+    const t = ctx.currentTime;
+    for (const [source, start] of pending) {
+        if (start > t) source.stop();
+        pending.delete(source);
+    }
+};
