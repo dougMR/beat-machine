@@ -190,6 +190,16 @@ export const loadLibrary = (libId) => {
     notesChanged();
 };
 
+// Take samples off the pads (confirming if notes use them). Returns false if cancelled.
+export const deactivateSamples = (ids) => {
+    const drop = new Set(ids);
+    const keep = state.activeSampleIds.filter((id) => !drop.has(id));
+    if (keep.length === state.activeSampleIds.length) return true;
+    const ok = withHistory(null, () => samples.setActiveSamples(keep, confirmDropMany));
+    notesChanged();
+    return ok;
+};
+
 // Returns whether the sample ended up active.
 export const setSampleActive = (sampleId, active) => {
     if (active) return withHistory(null, () => samples.activateSample(sampleId));

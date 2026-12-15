@@ -64,6 +64,7 @@ export const allSamples = () => samples;
 export const sampleById = (id) => samples[id];
 export const sampleBySrc = (src) => bySrc.get(src);
 export const samplesInLibrary = (libId) => samples.filter((s) => s.lib === libId && !s.hidden);
+export const sampleByKey = (key) => samples.find((s) => s.key === key); // user samples' storage key
 
 // ---------- runtime additions (user samples) ----------
 // "libraries" is emitted whenever the set of libraries or samples changes.
@@ -87,7 +88,7 @@ export const removeLibrary = (id) => {
 export const addSample = (fields) => {
     const sample = { id: samples.length, ...fields };
     samples.push(sample);
-    bySrc.set(sample.src, sample);
+    if (!bySrc.get(sample.src) || bySrc.get(sample.src).hidden) bySrc.set(sample.src, sample);
     emit("libraries");
     return sample;
 };
@@ -95,7 +96,7 @@ export const addSample = (fields) => {
 export const updateSample = (id, fields) => {
     const sample = samples[id];
     if (fields.src && fields.src !== sample.src) {
-        bySrc.delete(sample.src);
+        if (bySrc.get(sample.src) === sample) bySrc.delete(sample.src); // identical files can share a src
         bySrc.set(fields.src, sample);
     }
     Object.assign(sample, fields);

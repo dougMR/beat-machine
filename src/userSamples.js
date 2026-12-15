@@ -1,7 +1,13 @@
-// User sample library ("My samples"). Files the user adds are decoded in the
-// browser and their bytes kept in IndexedDB, so they survive reloads. Nothing
-// is uploaded. Sits at the actions layer: coordinates registry, storage, audio.
-import { state } from "./store.js";
+// User sample libraries. "My samples": files the user adds. Linked folders
+// (Chrome/Edge): a folder on disk, rescanned for changes. Either way the bytes
+// are kept in IndexedDB, so samples survive reloads, a moved folder or a denied
+// permission. Nothing is uploaded. Sits at the actions layer: coordinates
+// registry, storage and audio.
+//
+// Registry entries carry `key` (mine:<hash> or folder:<folderId>/<path>) to
+// find their stored record, and src "user:<hash>" for song codes. Identical
+// files in two places share a src but have their own keys.
+import { state, emit } from "./store.js";
 import * as registry from "./data/libraries.js";
 import * as storage from "./storage/userSamples.js";
 import * as engine from "./audio/engine.js";
@@ -47,15 +53,20 @@ const ensureLibrary = (lib) => {
     if (!registry.allLibraries().some((l) => l.id === lib.id)) registry.addLibrary(lib);
 };
 
-// Add (or revive) the registry entry for a stored record; bind its audio if given.
-const register = (record, buffer) => {
-    ensureLibrary(USER_LIB);
-    const src = `user:${record.hash}`;
-    let sample = registry.sampleBySrc(src);
-    if (sample) sample = registry.updateSample(sample.id, { name: record.name, lib: record.lib, hidden: false });
-    else sample = registry.addSample({ name: record.name, src, lib: record.lib, hash: record.hash });
+// Add or update (reviving if hidden) the registry entry for `key`; bind its audio if given.
+const upsert = (key, fields, buffer) => {
+    const existing = registry.sampleByKey(key);
+    const sample = existing
+        ? registry.updateSample(existing.id, { ...fields, hidden: false })
+        : registry.addSample({ key, ...fields });
     if (buffer) engine.setBuffer(sample.id, buffer);
     return sample;
+};
+
+const register = (record, buffer) => {
+    ensureLibrary(USER_LIB);
+    const fields = { name: record.name, src: `user:${record.hash}`, lib: USER_LIB.id, hash: record.hash };
+    return upsert(`mine:${record.hash}`, fields, buffer);
 };
 
 export const userSamples = () => registry.samplesInLibrary(USER_LIB.id);
@@ -99,6 +110,17 @@ export const importFiles = async (files) => {
 };
 
 // Startup: register stored samples in the order they were added, decode in parallel.
+const decodeInto = (entries) =>
+    Promise.all(
+        entries.map(async ({ record, sample }) => {
+            try {
+                engine.setBuffer(sample.id, (await prepare(record.bytes)).buffer);
+            } catch (err) {
+                console.error(`Couldn't decode saved sample "${record.name}":`, err);
+            }
+        })
+    );
+
 export const restoreUserSamples = async () => {
     let records;
     try {
@@ -108,35 +130,209 @@ export const restoreUserSamples = async () => {
         return;
     }
     records.sort((a, b) => a.addedAt - b.addedAt);
-    const entries = records.map((record) => ({ record, sample: register(record, null) }));
-    await Promise.all(
-        entries.map(async ({ record, sample }) => {
-            try {
-                engine.setBuffer(sample.id, (await prepare(record.bytes)).buffer);
-            } catch (err) {
-                console.error(`Couldn't decode saved sample "${record.name}":`, err);
-            }
-        })
-    );
+    await decodeInto(records.map((record) => ({ record, sample: register(record, null) })));
+    await restoreFolders();
 };
 
 export const renameUserSample = async (id, name) => {
     name = name.trim();
     const sample = registry.sampleById(id);
-    if (!name || !sample?.hash || name === sample.name) return;
+    if (!name || !sample?.key || name === sample.name) return;
     registry.updateSample(id, { name });
-    const record = await storage.getSample(sample.hash);
-    if (record) await storage.putSample({ ...record, name });
+    if (sample.key.startsWith("folder:")) {
+        const record = await storage.getFolderFile(sample.key.slice("folder:".length));
+        if (record) await storage.putFolderFile({ ...record, name }); // kept across rescans
+    } else {
+        const record = await storage.getSample(sample.hash);
+        if (record) await storage.putSample({ ...record, name });
+    }
 };
 
 // Remove from the library (and from the pads, confirming if notes use it).
 // Returns false if the user cancelled.
 export const removeUserSample = async (id) => {
     const sample = registry.sampleById(id);
-    if (!sample?.hash) return false;
+    if (!sample?.key?.startsWith("mine:")) return false; // folder samples go with their folder
     if (state.activeSampleIds.includes(id) && actions.setSampleActive(id, false)) return false;
     registry.updateSample(id, { hidden: true }); // kept in the registry so undo can still play its notes
     await storage.deleteSample(sample.hash);
     if (userSamples().length === 0) registry.removeLibrary(USER_LIB.id);
     return true;
+};
+
+// ---------- linked folders (Chrome/Edge: File System Access API) ----------
+
+const MAX_FOLDER_FILES = 500;
+const folders = new Map(); // id -> { folder: { id, name, handle }, access: "granted" | "prompt" | "unavailable" }
+
+export const canLinkFolders = () => typeof window.showDirectoryPicker === "function";
+const folderLibId = (id) => `folder:${id}`;
+const folderLib = (folder) => ({ id: folderLibId(folder.id), name: `${folder.name} (folder)` });
+
+export const linkedFolders = () =>
+    [...folders.values()].map(({ folder, access }) => ({ id: folder.id, name: folder.name, lib: folderLibId(folder.id), access }));
+export const folderSamples = (id) => registry.samplesInLibrary(folderLibId(id));
+
+const listAudioFiles = async (dir, prefix = "", out = []) => {
+    for await (const [name, entry] of dir.entries()) {
+        if (out.length >= MAX_FOLDER_FILES) break;
+        if (name.startsWith(".")) continue;
+        if (entry.kind === "directory") await listAudioFiles(entry, `${prefix}${name}/`, out);
+        else if (AUDIO_EXT.test(name)) out.push({ path: prefix + name, entry });
+    }
+    return out;
+};
+
+const registerFolderFile = (record, buffer) =>
+    upsert(
+        `folder:${record.key}`,
+        { name: record.name, src: `user:${record.hash}`, lib: folderLibId(record.folderId), hash: record.hash, missing: !!record.missing },
+        buffer
+    );
+
+// Bring the stored copies in line with the folder: new files are added, changed
+// files replace the audio of the same sample (notes keep playing it), deleted
+// files are marked missing but keep their saved audio.
+const scanFolder = async (folder) => {
+    const report = { added: 0, updated: 0, missing: 0, skipped: [] };
+    const stored = new Map((await storage.listFolderFiles(folder.id)).map((r) => [r.path, r]));
+    const seen = new Set();
+    const files = (await listAudioFiles(folder.handle)).sort((a, b) =>
+        a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: "base" })
+    ); // pads follow this order
+    for (const { path, entry } of files) {
+        seen.add(path);
+        const file = await entry.getFile();
+        const old = stored.get(path);
+        if (old && !old.missing && old.size === file.size && old.lastModified === file.lastModified) continue;
+        if (file.size > MAX_BYTES) {
+            report.skipped.push(`${path}: larger than ${MAX_BYTES / 1e6} MB`);
+            continue;
+        }
+        const bytes = await file.arrayBuffer();
+        const hash = await hashBytes(bytes);
+        if (old && !old.missing && old.hash === hash) {
+            await storage.putFolderFile({ ...old, size: file.size, lastModified: file.lastModified }); // touched, not changed
+            continue;
+        }
+        let prepared;
+        try {
+            prepared = await prepare(bytes);
+        } catch {
+            report.skipped.push(`${path}: this browser can't decode it`);
+            continue;
+        }
+        const record = {
+            key: `${folder.id}/${path}`,
+            folderId: folder.id,
+            path,
+            hash,
+            name: old?.name ?? prettyName(file.name),
+            type: file.type,
+            size: file.size,
+            lastModified: file.lastModified,
+            bytes,
+            addedAt: old?.addedAt ?? Date.now(),
+        };
+        await storage.putFolderFile(record);
+        registerFolderFile(record, prepared.buffer);
+        if (old) report.updated++;
+        else report.added++;
+    }
+    for (const [path, old] of stored) {
+        if (seen.has(path) || old.missing) continue;
+        const record = { ...old, missing: true };
+        await storage.putFolderFile(record);
+        registerFolderFile(record, null);
+        report.missing++;
+    }
+    return report;
+};
+
+// Permission to read the folder; with `ask`, prompts (needs a user gesture).
+const checkAccess = async (entry, ask) => {
+    try {
+        let permission = await entry.folder.handle.queryPermission({ mode: "read" });
+        if (permission !== "granted" && ask) permission = await entry.folder.handle.requestPermission({ mode: "read" });
+        entry.access = permission === "granted" ? "granted" : "prompt";
+    } catch {
+        entry.access = "unavailable";
+    }
+    return entry.access === "granted";
+};
+
+const scanSafely = async (entry) => {
+    try {
+        return await scanFolder(entry.folder);
+    } catch (err) {
+        console.error(`Couldn't read folder "${entry.folder.name}":`, err);
+        entry.access = "unavailable"; // moved or deleted: saved copies still play
+        return null;
+    }
+};
+
+// Pick a folder and import it as a library. Returns { name, added, ... } or null if cancelled.
+export const linkFolder = async () => {
+    let handle;
+    try {
+        handle = await window.showDirectoryPicker({ id: "beatmachine-samples", mode: "read" });
+    } catch (err) {
+        if (err.name === "AbortError") return null;
+        throw err;
+    }
+    for (const entry of folders.values()) {
+        if (await entry.folder.handle.isSameEntry(handle)) return { name: entry.folder.name, ...(await rescanFolder(entry.folder.id)) };
+    }
+    await storage.requestPersistence();
+    const folder = { id: crypto.randomUUID(), name: handle.name, handle };
+    await storage.putFolder(folder);
+    const entry = { folder, access: "granted" };
+    folders.set(folder.id, entry);
+    registry.addLibrary(folderLib(folder));
+    const report = (await scanSafely(entry)) ?? { added: 0, updated: 0, missing: 0, skipped: [] };
+    if (report.added && state.notes.length === 0) actions.loadLibrary(folderLibId(folder.id));
+    emit("libraries");
+    return { name: folder.name, ...report };
+};
+
+// Rescan (asking for permission again if needed). Also used for "Reconnect".
+export const rescanFolder = async (id) => {
+    const entry = folders.get(id);
+    if (!entry) return null;
+    const report = (await checkAccess(entry, true)) ? await scanSafely(entry) : null;
+    emit("libraries");
+    return report;
+};
+
+export const unlinkFolder = async (id) => {
+    const entry = folders.get(id);
+    if (!entry) return false;
+    if (!actions.deactivateSamples(folderSamples(id).map((s) => s.id))) return false;
+    registry.removeLibrary(folderLibId(id)); // hides its samples; undo can still play their notes
+    folders.delete(id);
+    await storage.deleteFolderFiles(id);
+    await storage.deleteFolder(id);
+    emit("libraries");
+    return true;
+};
+
+// Startup: saved copies first (they play even without permission), then a
+// silent rescan where the browser still grants access ("allow on every visit").
+const restoreFolders = async () => {
+    let saved;
+    try {
+        saved = await storage.listFolders();
+    } catch (err) {
+        console.error("Couldn't read linked folders:", err);
+        return;
+    }
+    for (const folder of saved) {
+        const entry = { folder, access: "prompt" };
+        folders.set(folder.id, entry);
+        registry.addLibrary(folderLib(folder));
+        const records = (await storage.listFolderFiles(folder.id)).sort((a, b) => a.addedAt - b.addedAt);
+        await decodeInto(records.map((record) => ({ record, sample: registerFolderFile(record, null) })));
+        if (await checkAccess(entry, false)) await scanSafely(entry);
+    }
+    if (saved.length) emit("libraries");
 };

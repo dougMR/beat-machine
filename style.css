@@ -1163,3 +1163,27 @@ section#keys-help-panel .close:hover {
     outline-offset: 0.5rem;
     border-radius: 0.5rem;
 }
+#track-tools #user-samples-panel .folder {
+    margin-top: 1rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid rgba(0, 0, 0, 0.2);
+}
+#track-tools #user-samples-panel .folder-header {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-bottom: 0.25rem;
+}
+#track-tools #user-samples-panel .folder-header b {
+    flex: 1;
+}
+#track-tools #user-samples-panel .access {
+    font-size: 0.8rem;
+    color: #8a4b00;
+    margin: 0.25rem 0;
+}
+#track-tools #user-samples-panel .missing {
+    font-size: 0.7rem;
+    color: #8a4b00;
+    text-transform: uppercase;
+}

@@ -534,6 +534,91 @@ const makeWav = ({ seconds = 0.5, silenceMs = 0, freq = 220, rate = 44100 } = {}
   await waitStatus(/Added 1/);
   assert((await userState()).names.join() === 'Big Kick,dropped', 'dropping a file on the pads imports it');
 
+  // linked folder: a real directory handle from the origin-private file system stands in for
+  // the user's folder; only the picker (a native dialog) and the permission state are stubbed
+  const opfs = (op, arg) => page.evaluate(async ([op, arg]) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('linked', { create: true });
+    const parent = async (path, create) => { let h = dir; for (const p of path.split('/').slice(0, -1)) h = await h.getDirectoryHandle(p, { create }); return h; };
+    if (op === 'write') for (const [path, bytes] of Object.entries(arg)) {
+      const f = await (await parent(path, true)).getFileHandle(path.split('/').at(-1), { create: true });
+      const w = await f.createWritable(); await w.write(new Uint8Array(bytes)); await w.close();
+    }
+    if (op === 'remove') await (await parent(arg, false)).removeEntry(arg.split('/').at(-1));
+    if (op === 'stub') window.showDirectoryPicker = async () => dir;
+  }, [op, arg]);
+  const folderState = () => page.evaluate(async () => {
+    const reg = await import('/src/data/libraries.js');
+    const engine = await import('/src/audio/engine.js');
+    const lib = reg.allLibraries().find(l => l.id.startsWith('folder:'));
+    if (!lib) return null;
+    const samples = reg.samplesInLibrary(lib.id).map(s => ({ id: s.id, name: s.name, missing: !!s.missing, duration: engine.buffer(s.id)?.duration ?? 0 }));
+    return { lib: lib.id, libName: lib.name, samples, byName: Object.fromEntries(samples.map(s => [s.name, s])) };
+  });
+  const rerenderPanel = () => page.evaluate(async () => (await import('/src/store.js')).emit('libraries'));
+  await page.evaluate(() => { window.showDirectoryPicker = undefined; });
+  await rerenderPanel();
+  assert(await page.locator('#user-samples-link').isHidden(), 'Link folder… hidden where the browser lacks folder access');
+  await opfs('write', { 'kick.wav': [...makeWav({ seconds: 0.3, freq: 200 })], 'sub/snare.wav': [...makeWav({ seconds: 0.3, freq: 300 })], 'readme.txt': [104, 105] });
+  await opfs('stub');
+  await rerenderPanel();
+  await page.click('#user-samples-link');
+  await waitStatus(/Linked/);
+  st = await statusText();
+  let fs1 = await folderState();
+  assert(/Linked "linked": 2 added\./.test(st) && fs1.samples.map(s => s.name).sort().join() === 'kick,snare' && fs1.libName === 'linked (folder)',
+    `linking imports the folder's audio files, subfolders included (${st})`);
+  assert(await page.locator('#library-select option', { hasText: 'linked (folder)' }).count() === 1, 'the folder is a library in the select');
+  const kickId = fs1.byName.kick.id;
+  await vol('actions.loadLibrary(arg); song.addNote(state.activeSampleIds[0], 0.1)', fs1.lib);
+
+  await opfs('write', { 'kick.wav': [...makeWav({ seconds: 0.6, freq: 200 })], 'hat.wav': [...makeWav({ seconds: 0.2, freq: 900 })] });
+  await opfs('remove', 'sub/snare.wav');
+  await page.locator('#user-samples-panel .folder button', { hasText: 'Rescan' }).click();
+  await waitStatus(/Rescanned/);
+  st = await statusText();
+  let fs2 = await folderState();
+  assert(/Rescanned "linked": 1 added, 1 updated, 1 missing\./.test(st), `rescan reports changes (${st})`);
+  assert(fs2.byName.kick.id === kickId && Math.abs(fs2.byName.kick.duration - 0.6) < 0.002, `a changed file keeps its sample, with the new audio (${fs2.byName.kick.duration}s)`);
+  assert(fs2.byName.snare.missing && fs2.byName.snare.duration > 0 && await page.locator('#user-samples-panel .folder .missing').count() === 1,
+    'a deleted file is marked missing and its saved copy still plays');
+  const hatInput = page.locator('#user-samples-panel .folder li', { has: page.locator('input[value="hat"]') }).locator('.name');
+  await hatInput.fill('Hat Closed');
+  await hatInput.press('Enter');
+  await page.waitForTimeout(100);
+  await page.locator('#user-samples-panel .folder button', { hasText: 'Rescan' }).click();
+  await waitStatus(/no changes/);
+  assert((await folderState()).byName['Hat Closed'], 'a renamed folder sample keeps its name across rescans');
+
+  // reload: saved copies come back, and access is re-checked; "prompt" shows Reconnect
+  await page.addInitScript(() => {
+    const real = FileSystemHandle.prototype.queryPermission;
+    FileSystemHandle.prototype.queryPermission = function (o) { return sessionStorage.permStub ? Promise.resolve(sessionStorage.permStub) : real.call(this, o); };
+  });
+  await page.evaluate(() => { sessionStorage.permStub = 'prompt'; });
+  await page.reload();
+  let fs3 = null;
+  for (let i = 0; i < 50 && !(fs3?.samples.length === 3 && fs3.samples.every(s => s.duration > 0)); i++) { await page.waitForTimeout(100); fs3 = await folderState(); }
+  assert(fs3?.byName['Hat Closed'] && fs3.byName.kick.id !== undefined && Math.abs(fs3.byName.kick.duration - 0.6) < 0.002 && fs3.byName.snare.missing,
+    'after a reload the folder library is restored from saved copies');
+  await page.selectOption('#library-select', 'manage-user-samples');
+  assert(await page.locator('#user-samples-panel .folder button', { hasText: 'Reconnect' }).count() === 1 && /Not connected/.test(await page.textContent('#user-samples-panel .folder .access')),
+    'without permission the folder offers Reconnect and keeps playing saved copies');
+  await page.evaluate(() => { delete sessionStorage.permStub; });
+  await opfs('write', { 'sub/snare.wav': [...makeWav({ seconds: 0.3, freq: 300 })] });
+  await page.locator('#user-samples-panel .folder button', { hasText: 'Reconnect' }).click();
+  await waitStatus(/Rescanned/);
+  st = await statusText();
+  assert(/1 updated/.test(st) && !(await folderState()).byName.snare.missing && await page.locator('#user-samples-panel .folder button', { hasText: 'Rescan' }).count() === 1,
+    `Reconnect rescans: a restored file is no longer missing (${st})`);
+
+  await page.locator('#user-samples-panel .folder button', { hasText: 'Unlink' }).click();
+  await waitStatus(/Unlinked/);
+  assert(await folderState() === null && await page.locator('#library-select option', { hasText: 'linked (folder)' }).count() === 0
+    && (await userState()).names.join() === 'Big Kick,dropped', 'Unlink removes the folder library and leaves My samples alone');
+  await page.reload();
+  await page.waitForTimeout(500);
+  assert(await folderState() === null, 'unlinking persists across a reload');
+
   // walkthrough
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Slash');
