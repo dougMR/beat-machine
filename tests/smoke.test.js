@@ -226,13 +226,29 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   await page.keyboard.press(undoKey);
   assert((await S()).notes === base.notes, 'back to preset');
 
+  // record which tempo/measures readouts flash (the class only lasts ~50ms)
+  await page.evaluate(() => {
+    window.__flashed = [];
+    for (const [name, sel] of [['tempo', '.info.tempo .value'], ['measures', '.info.measure .value']]) {
+      new MutationObserver(() => {
+        if (document.querySelector(sel).classList.contains('changed')) window.__flashed.push(name);
+      }).observe(document.querySelector(sel), { attributes: true, attributeFilter: ['class'] });
+    }
+  });
+  const flashed = async () => {
+    await page.waitForTimeout(30);
+    return [...new Set(await page.evaluate(() => window.__flashed.splice(0)))].sort().join();
+  };
+
   // one slider drag = one step
   for (const v of ['100', '110', '130']) await page.locator('#tempo-slider').fill(v);
   assert((await S()).bpm === 130, 'tempo changed');
+  assert(await flashed() === '', 'dragging the slider does not flash the readout');
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press(undoKey);
   s = await S();
   assert(s.bpm === base.bpm && await page.locator('#tempo-slider').inputValue() === String(base.bpm), 'one undo reverts a whole slider drag (slider synced)');
+  assert(await flashed() === 'tempo', 'undo flashes only the tempo readout');
 
   // measures change and its undo keep notes exactly where they were
   const fractions = () => page.evaluate(async () => (await import('/src/store.js')).state.notes.map(n => n.fraction).join());
@@ -241,6 +257,10 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press(undoKey);
   assert((await S()).measures === base.measures && await fractions() === f0, 'undo measures restores exact note positions');
+  await page.keyboard.press(redoKey);
+  assert((await S()).measures === 3 && await flashed() === 'measures', 'redo flashes only the measures readout');
+  await page.keyboard.press(undoKey);
+  await flashed();
 
   // destructive sample changes are undoable
   await page.selectOption('#library-select', 'beatbox');

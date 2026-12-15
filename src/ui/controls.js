@@ -58,6 +58,13 @@ export const initControls = () => {
     lights.quantize.addEventListener("pointerdown", actions.toggleQuantize);
     lights.edit.addEventListener("pointerdown", actions.toggleEditing);
 
+    // Undo/redo: flash the readouts whose value changed
+    on("history", (step) => {
+        if (!step) return;
+        if (step.before.bpm !== step.after.bpm) flash(tempoValue, "changed");
+        if (step.before.measures !== step.after.measures) flash(measuresValue, "changed");
+    });
+
     // Sliders apply live
     tempoSlider.addEventListener("input", (e) => actions.setTempo(e.target.value));
     measuresSlider.addEventListener("input", (e) => actions.setMeasures(e.target.value));

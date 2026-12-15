@@ -51,10 +51,11 @@ export const withHistory = (key, fn, { window = COALESCE_MS } = {}) => {
 const step = (from, to, restore) => {
     const target = from.pop();
     if (!target) return false;
-    to.push(snapshot());
+    const before = snapshot();
+    to.push(before);
     group = null; // the next edit always starts a new step
     restore(target);
-    emit("history");
+    emit("history", { before, after: target }); // detail only for undo/redo
     return true;
 };
 

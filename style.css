@@ -580,6 +580,12 @@ button.on {
 }
 .slidecontainer .value {
     font-size: 14px;
+    transition: color 0.6s, text-shadow 0.6s;
+}
+.slidecontainer .value.changed {
+    color: white;
+    text-shadow: 0 0 0.5rem gold;
+    transition-duration: 0.05s;
 }
 .slider {
     box-sizing: border-box;
