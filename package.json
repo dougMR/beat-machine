@@ -1,0 +1,11 @@
+{
+  "name": "beat-machine",
+  "private": true,
+  "description": "JavaScript drum pad and track builder",
+  "scripts": {
+    "test": "node tests/smoke.test.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}

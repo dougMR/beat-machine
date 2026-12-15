@@ -1,0 +1,96 @@
+// Lights, sliders, pulldowns and tool buttons.
+import { state, on } from "../store.js";
+import { LIBRARIES } from "../data/libraries.js";
+import { PRESETS } from "../data/presets.js";
+import { hasClip } from "../core/clipboard.js";
+import * as actions from "../actions.js";
+import { $, flash, blurActive } from "./dom.js";
+
+const lights = {
+    beat: $("#beat-light"),
+    rec: $("#rec-light"),
+    clear: $("#clear-light"),
+    quantize: $("#quantize-light"),
+    edit: $("#edit-light"),
+};
+const tempoSlider = $("#tempo-slider");
+const tempoValue = $(".info.tempo .value");
+const measuresSlider = $("#measures-slider");
+const measuresValue = $(".info.measure .value");
+const copyButton = $("#copy-notes");
+const pasteButton = $("#paste-notes");
+
+const fillSelect = (select, entries) => {
+    for (const [value, label] of entries) select.add(new Option(label, value));
+};
+
+// A <select> that runs `handler(value)` and gives focus back to the keyboard.
+const onSelect = (selector, handler) =>
+    $(selector).addEventListener("change", (event) => {
+        handler(event.currentTarget.value);
+        blurActive();
+    });
+
+const loadSongSafely = (code) => {
+    try {
+        actions.loadSong(code);
+    } catch (err) {
+        console.error(err);
+        window.alert("That song code couldn't be read.");
+    }
+};
+
+const renderModes = () => {
+    lights.rec.classList.toggle("on", state.recording);
+    lights.edit.classList.toggle("on", state.editing);
+    lights.quantize.classList.toggle("on", state.quantizeOn);
+};
+
+const renderTiming = () => {
+    tempoSlider.value = tempoValue.textContent = state.bpm;
+    measuresSlider.value = measuresValue.textContent = state.measures;
+};
+
+export const initControls = () => {
+    // Lights double as buttons
+    lights.rec.addEventListener("pointerdown", actions.toggleRecording);
+    lights.clear.addEventListener("pointerdown", actions.cut);
+    lights.quantize.addEventListener("pointerdown", actions.toggleQuantize);
+    lights.edit.addEventListener("pointerdown", actions.toggleEditing);
+
+    // Sliders apply live
+    tempoSlider.addEventListener("input", (e) => actions.setTempo(e.target.value));
+    measuresSlider.addEventListener("input", (e) => actions.setMeasures(e.target.value));
+
+    // Pulldowns
+    fillSelect($("#presets-select"), Object.keys(PRESETS).map((k) => [k, k]));
+    fillSelect($("#library-select"), LIBRARIES.map((lib) => [lib.id, lib.name]));
+    onSelect("#presets-select", (name) => name && loadSongSafely(PRESETS[name]));
+    onSelect("#library-select", (libId) => libId && actions.loadLibrary(libId));
+    onSelect("#quantize-frequency", actions.setQuantizePrecision);
+    onSelect("#lightshow", actions.setLightshow);
+
+    // Note clipboard
+    copyButton.addEventListener("pointerdown", actions.copy);
+    pasteButton.addEventListener("pointerdown", actions.paste);
+
+    // Song code
+    $("#get-code-button").addEventListener("pointerdown", () =>
+        navigator.clipboard.writeText(actions.getSongCode())
+    );
+    $("#enter-code-button").addEventListener("pointerdown", () =>
+        loadSongSafely($("#code-input").value)
+    );
+
+    on("modes", renderModes);
+    on("timing", renderTiming);
+    on("selection", () => copyButton.classList.toggle("on", state.selected.size > 0));
+    on("clipboard", () => pasteButton.classList.toggle("on", hasClip()));
+    on("cleared", () => flash(lights.clear));
+    on("grid", ({ sixteenth }) => {
+        if (sixteenth % 4 === 0) flash(lights.beat);
+    });
+
+    renderModes();
+    renderTiming();
+};
