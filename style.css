@@ -1187,3 +1187,26 @@ section#keys-help-panel .close:hover {
     color: #8a4b00;
     text-transform: uppercase;
 }
+
+/* Tooltip (src/ui/tooltip.js): placed with a transform from JS */
+#tooltip {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 1000;
+    max-width: 260px;
+    padding: 0.35rem 0.6rem;
+    border-radius: 0.35rem;
+    background: rgba(15, 15, 25, 0.95);
+    color: #f2f2f2;
+    font: 12px/1.35 sans-serif;
+    letter-spacing: 0.02em;
+    white-space: pre-line; /* "\n" in a tip starts a new line */
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+#tooltip.on {
+    opacity: 1;
+}

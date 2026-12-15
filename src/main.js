@@ -14,6 +14,7 @@ import { restoreUserSamples } from "./userSamples.js";
 import { initLightshow } from "./ui/lightshow.js";
 import { initKeyboard } from "./ui/keyboard.js";
 import { initHelp } from "./ui/help.js";
+import { initTooltips } from "./ui/tooltip.js";
 
 engine.load([...allSamples(), TICK]);
 
@@ -32,6 +33,7 @@ initUserSamplesPanel();
 initLightshow();
 initKeyboard();
 initHelp();
+initTooltips();
 
 loadLibrary(DEFAULT_LIBRARY);
 restoreUserSamples(); // saved user samples, decoded in the background

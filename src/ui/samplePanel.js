@@ -13,7 +13,7 @@ const build = () => {
     const items = [];
     checkboxes.clear();
     for (const lib of allLibraries()) {
-        const title = el("div", { className: "library-title" });
+        const title = el("div", { className: "library-title", attrs: { "data-tip": "Put this whole library on the pads" } });
         title.append(el("b", { text: lib.name }));
         title.addEventListener("pointerdown", () => actions.loadLibrary(lib.id));
         items.push(title);
@@ -26,7 +26,7 @@ const build = () => {
             });
             checkboxes.set(sample.id, checkbox);
 
-            const li = el("li", { className: "sample-checkbox" });
+            const li = el("li", { className: "sample-checkbox", attrs: { "data-tip": "Click to hear it; tick it to put it on a pad" } });
             li.append(checkbox, el("label", { text: sample.name, attrs: { for: inputId } }));
             li.addEventListener("pointerdown", () => actions.previewSample(sample.id));
             items.push(li);

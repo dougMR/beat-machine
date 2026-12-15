@@ -4,6 +4,7 @@ import { sampleById } from "../data/libraries.js";
 import { getNotes } from "../core/song.js";
 import { triggerSample } from "../actions.js";
 import { $, el, flash } from "./dom.js";
+import { registerTip } from "./tooltip.js";
 
 const TRIGGER_KEYS = [
     ["KeyA", "A"],
@@ -31,7 +32,7 @@ export const sampleForKeyCode = (code) => {
 const render = () => {
     keyEls.clear();
     const keys = state.activeSampleIds.map((sampleId, i) => {
-        const key = el("div", { className: "key", attrs: { "data-key": TRIGGER_KEYS[i][0] } });
+        const key = el("div", { className: "key", attrs: { "data-key": TRIGGER_KEYS[i][0], "data-sample": sampleId } });
         key.append(el("kbd", { text: TRIGGER_KEYS[i][1] }), el("span", { className: "sound", text: sampleById(sampleId).name }));
         key.addEventListener("pointerdown", () => triggerSample(sampleId));
         keyEls.set(sampleId, key);
@@ -46,7 +47,14 @@ const renderSelection = () => {
     for (const [sampleId, key] of keyEls) key.classList.toggle("selected", selectedSamples.has(sampleId));
 };
 
+const padTip = (key) => {
+    const sample = sampleById(Number(key.dataset.sample));
+    const letter = key.querySelector("kbd")?.textContent;
+    return `${sample?.name} · key ${letter}\nClick or press ${letter} to play; in Edit or Record it adds a note`;
+};
+
 export const initPads = () => {
+    registerTip("#keys .key", padTip);
     on("samples", () => {
         render();
         renderSelection();

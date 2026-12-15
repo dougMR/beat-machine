@@ -619,6 +619,49 @@ const makeWav = ({ seconds = 0.5, silenceMs = 0, freq = 220, rate = 44100 } = {}
   await page.waitForTimeout(500);
   assert(await folderState() === null, 'unlinking persists across a reload');
 
+  // tooltips: 1s delay, warm follow-on, live note text, hidden on click
+  const tipState = () => page.evaluate(() => { const t = document.querySelector('#tooltip'); return { on: t.classList.contains('on'), text: t.textContent, box: t.getBoundingClientRect().toJSON() }; });
+  const centerOf = async (sel) => { const b = await page.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2, b]; };
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(600); // let any earlier tooltip cool down
+  let [x, y, tempoBox] = await centerOf('#tempo-slider');
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(500);
+  assert(!(await tipState()).on, 'no tooltip before the 1s delay');
+  await page.waitForTimeout(650);
+  let tipNow = await tipState();
+  assert(tipNow.on && tipNow.text === 'Tempo in beats per minute', `tooltip after 1s (${tipNow.text})`);
+  assert(tipNow.box.bottom <= tempoBox.y && tipNow.box.left >= 0 && tipNow.box.right <= 1400, 'tooltip sits above its element, inside the window');
+  [x, y] = await centerOf('#measures-slider');
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(100);
+  tipNow = await tipState();
+  assert(tipNow.on && /Track length/.test(tipNow.text), 'warm mode: the next control shows at once');
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(100);
+  assert(!(await tipState()).on, 'tooltip hides when the pointer leaves');
+  await page.waitForTimeout(600);
+  await page.selectOption('#presets-select', 'beat-3');
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(600);
+  [x, y] = await centerOf('.beat-icon:not([hidden])');
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(1150);
+  tipNow = await tipState();
+  assert(tipNow.on && /^.+ · measure \d+ beat \d+ · 100%\n/.test(tipNow.text), `note tooltip shows sample, position and volume (${JSON.stringify(tipNow.text)})`);
+  await page.mouse.down();
+  assert(!(await tipState()).on, 'pressing hides the tooltip');
+  await page.mouse.up();
+  [x, y] = await centerOf('#keys .key');
+  await page.mouse.move(5, 5);
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(1150);
+  tipNow = await tipState();
+  assert(tipNow.on && /· key A\nClick or press A/.test(tipNow.text), `pad tooltip names the sample and key (${JSON.stringify(tipNow.text)})`);
+  await page.mouse.move(5, 5);
+  assert(await page.evaluate(() => document.querySelectorAll('[title]').length) === 0 && await page.evaluate(() => document.querySelectorAll('[data-tip]').length) >= 28,
+    'no native title tooltips; data-tip on the controls');
+
   // walkthrough
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Slash');

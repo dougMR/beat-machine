@@ -22,14 +22,14 @@
                 <span class="signature">megaDoug</span>
             </header>
             <main>
-                <div id="help-icon" data-mega-step="0">?</div>
-                <div id="key-help-icon">?</div>
+                <div id="help-icon" data-tip="Walkthrough (?)" data-mega-step="0">?</div>
+                <div id="key-help-icon" data-tip="Keyboard shortcuts">?</div>
                 <div id="note-volume">
                     <div class="info">
                         <label for="note-volume-slider">VOL</label>
-                        <span class="value" title="Double-click for 100%">100%</span>
+                        <span class="value" data-tip="Volume of the selected notes · double-click for 100%">100%</span>
                     </div>
-                    <input id="note-volume-slider" type="range" min="5" max="200" step="1" value="100" class="slider" />
+                    <input id="note-volume-slider" data-tip="Volume of the selected notes (5–200%). Release to hear it." type="range" min="5" max="200" step="1" value="100" class="slider" />
                 </div>
                 <div id="drumpad">
                     <div id="sliders">
@@ -39,7 +39,7 @@
                                 <span class="value">125</span>
                             </div>
                             <input
-                                id="tempo-slider"
+                                id="tempo-slider" data-tip="Tempo in beats per minute"
                                 type="range"
                                 min="50"
                                 max="200"
@@ -54,7 +54,7 @@
                             </div>
 
                             <input
-                                id="measures-slider"
+                                id="measures-slider" data-tip="Track length. Notes keep their timing."
                                 type="range"
                                 min="1"
                                 max="4"
@@ -65,25 +65,25 @@
                     </div>
                     <div id="lights">
                         <div
-                            id="beat-light"
+                            id="beat-light" data-tip="Flashes on every beat while playing"
                             class="light"
                             data-mega-step="2"
                         ></div>
-                        <div id="rec-light" class="light" data-mega-step="3">
+                        <div id="rec-light" data-tip="Record (R): pads you play while the track runs become notes" class="light" data-mega-step="3">
                             R
                         </div>
-                        <div id="clear-light" class="light" data-mega-step="4">
+                        <div id="clear-light" data-tip="Delete (X): the selected notes, or all notes after asking" class="light" data-mega-step="4">
                             X
                         </div>
                         <div
-                            id="quantize-light"
+                            id="quantize-light" data-tip="Quantize (Q): snap notes to the grid. Q+L makes it permanent."
                             class="light"
                             data-mega-step="5"
                         >
                             Q
                         </div>
                         <div
-                            id="edit-light"
+                            id="edit-light" data-tip="Edit (E): pads add notes at the playhead; click notes to select, drag to move, drag on the track to box-select"
                             class="light rect"
                             data-mega-step="6"
                         >
@@ -92,13 +92,13 @@
                     </div>
 
                     <div id="keys" data-mega-step="1"></div>
-                    <div><div id="counter">&nbsp;</div></div>
+                    <div><div id="counter" data-tip="Position (measure · beat · ms) · audio output delay">&nbsp;</div></div>
                 </div>
 
-                <div id="playhead-gutter"></div>
+                <div id="playhead-gutter" data-tip="Click or drag to move the playhead · 0 rewinds"></div>
                 <div id="track" data-mega-step="9">
                     <div id="beats"></div>
-                    <div id="playhead"></div>
+                    <div id="playhead" data-tip="Drag to move the playhead · 0 rewinds"></div>
                     <div id="beat-icons"></div>
                     <div id="marquis"></div>
                 </div>
@@ -107,7 +107,7 @@
                         <div class="tool-panel">
                             <select
                                 name="presets"
-                                id="presets-select"
+                                id="presets-select" data-tip="Load a demo song (undoable)"
                                 data-mega-step="17"
                             >
                                 <option value="">Select a Preset</option>
@@ -116,13 +116,13 @@
 
                         <select
                             name="library"
-                            id="library-select"
+                            id="library-select" data-tip="Put a library on the pads, or manage your own samples"
                             data-mega-step="10"
                         >
                             <option value="">sample library</option>
                         </select>
 
-                        <button id="sample-selector-button" data-mega-step="11">
+                        <button id="sample-selector-button" data-tip="Pick up to 11 samples from any library" data-mega-step="11">
                             Samples à la carte
                         </button>
                         <div id="sample-selector-panel" class="hidden">
@@ -137,9 +137,9 @@
                             <legend>My samples</legend>
                             <span class="close">x</span>
                             <div class="user-samples-actions">
-                                <button id="user-samples-add">Add files…</button>
-                                <button id="user-samples-use">Use on pads</button>
-                                <button id="user-samples-link" hidden title="Use a folder on this computer; rescan to pick up changes">Link folder…</button>
+                                <button id="user-samples-add" data-tip="Choose audio files to add">Add files…</button>
+                                <button id="user-samples-use" data-tip="Put My samples on the pads">Use on pads</button>
+                                <button id="user-samples-link" data-tip="Use a folder on this computer; rescan to pick up changes" hidden>Link folder…</button>
                                 <input id="user-samples-input" type="file" accept="audio/*" multiple hidden />
                             </div>
                             <p class="hint">
@@ -154,35 +154,35 @@
                         </div>
                     </div>
                     <div id="code-controls">
-                        <select id="export-loops" title="Loops to export">
+                        <select id="export-loops" data-tip="How many times the track repeats in the export">
                             <option value="1">1×</option>
                             <option value="2">2×</option>
                             <option value="4" selected>4×</option>
                             <option value="8">8×</option>
                         </select>
-                        <button id="export-wav-button" title="Download as a WAV file">
+                        <button id="export-wav-button" data-tip="Save the track as a WAV file">
                             Export WAV
                         </button>
-                        <button id="get-code-button" data-mega-step="14">
+                        <button id="get-code-button" data-tip="Copy a song code to the clipboard, to share or keep this track" data-mega-step="14">
                             Get Code
                         </button>
                         <input
                             type="text"
                             name="code"
-                            id="code-input"
+                            id="code-input" data-tip="Paste a song code here"
                             size="10"
-                        /><button id="enter-code-button" data-mega-step="15">
+                        /><button id="enter-code-button" data-tip="Load the song code in the box" data-mega-step="15">
                             Enter Code
                         </button>
                     </div>
                     <div id="edit-buttons" data-mega-step="16">
-                        <button id="copy-notes" class="edit-button">C</button>
-                        <button id="paste-notes" class="edit-button">V</button>
+                        <button id="copy-notes" data-tip="Copy (C) the selected notes, or all notes" class="edit-button">C</button>
+                        <button id="paste-notes" data-tip="Paste (V) copied notes at the playhead" class="edit-button">V</button>
                     </div>
                     <div class="tool-panel">
                         <select
                             name="quantize-frequency"
-                            id="quantize-frequency"
+                            id="quantize-frequency" data-tip="Grid for Quantize. Choosing one turns Quantize on."
                             data-mega-step="12"
                         >
                             <option value="" disabled selected>Quantize precision</option>
@@ -194,7 +194,7 @@
                     <div class="tool-panel">
                         <select
                             name="lightshow"
-                            id="lightshow"
+                            id="lightshow" data-tip="Flash the background with the beat"
                             data-mega-step="13"
                         >
                             <option value="-1">Lightshow</option>

@@ -6,6 +6,8 @@ import { outputLatency } from "../audio/engine.js";
 import { effectiveFraction, noteVolume } from "../core/song.js";
 import { counterParts, mod1 } from "../core/timing.js";
 import { $, el, flash } from "./dom.js";
+import { registerTip } from "./tooltip.js";
+import { sampleById } from "../data/libraries.js";
 
 export const trackEl = $("#track");
 export const playheadEl = $("#playhead");
@@ -87,7 +89,21 @@ const renderPosition = () => {
     if (text !== counterText) counterEl.textContent = counterText = text;
 };
 
+const noteTip = (icon) => {
+    const note = state.notes.find((n) => n.id === Number(icon.dataset.id));
+    if (!note) return "";
+    const { measure, beat } = counterParts(effectiveFraction(note), state.bpm, state.measures);
+    const percent = Math.round(noteVolume(note) * 100);
+    const hint = state.selected.has(note.id)
+        ? "Selected: drag to move · X deletes"
+        : state.editing || state.recording
+          ? "Click to select · drag selected notes to move"
+          : "Turn on Edit (E) to select notes";
+    return `${sampleById(note.sampleId)?.name} · measure ${measure} beat ${beat} · ${percent}%\n${hint}`;
+};
+
 export const initTrack = () => {
+    registerTip(".beat-icon", noteTip);
     on("timing", () => {
         drawGrid();
         renderPosition();
