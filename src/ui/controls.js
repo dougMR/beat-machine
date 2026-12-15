@@ -1,6 +1,6 @@
 // Lights, sliders, pulldowns and tool buttons.
 import { state, on } from "../store.js";
-import { LIBRARIES } from "../data/libraries.js";
+import { allLibraries } from "../data/libraries.js";
 import { PRESETS } from "../data/presets.js";
 import { hasClip } from "../core/clipboard.js";
 import * as actions from "../actions.js";
@@ -33,7 +33,10 @@ const onSelect = (selector, handler) =>
 
 const loadSongSafely = (code) => {
     try {
-        actions.loadSong(code);
+        const { missing } = actions.loadSong(code);
+        if (missing.length) {
+            window.alert(`This song uses ${missing.length} sample${missing.length > 1 ? "s" : ""} you don't have, so their notes were skipped:\n${missing.join(", ")}`);
+        }
     } catch (err) {
         console.error(err);
         window.alert("That song code couldn't be read.");
@@ -71,7 +74,13 @@ export const initControls = () => {
 
     // Pulldowns
     fillSelect($("#presets-select"), Object.keys(PRESETS).map((k) => [k, k]));
-    fillSelect($("#library-select"), LIBRARIES.map((lib) => [lib.id, lib.name]));
+    const librarySelect = $("#library-select");
+    const fillLibraries = () => {
+        librarySelect.length = 1; // keep the "sample library" placeholder
+        fillSelect(librarySelect, allLibraries().map((lib) => [lib.id, lib.name]));
+    };
+    fillLibraries();
+    on("libraries", fillLibraries);
     onSelect("#presets-select", (name) => name && loadSongSafely(PRESETS[name]));
     onSelect("#library-select", (libId) => libId && actions.loadLibrary(libId));
     onSelect("#quantize-frequency", actions.setQuantizePrecision);

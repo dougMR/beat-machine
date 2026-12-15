@@ -1,6 +1,6 @@
 // "Samples à la carte" panel: pick up to MAX_ACTIVE samples across libraries.
 import { state, on } from "../store.js";
-import { LIBRARIES, SAMPLES } from "../data/libraries.js";
+import { allLibraries, samplesInLibrary } from "../data/libraries.js";
 import { MAX_ACTIVE } from "../core/samples.js";
 import * as actions from "../actions.js";
 import { $, el } from "./dom.js";
@@ -11,13 +11,14 @@ const checkboxes = new Map(); // sampleId -> checkbox
 
 const build = () => {
     const items = [];
-    for (const lib of LIBRARIES) {
+    checkboxes.clear();
+    for (const lib of allLibraries()) {
         const title = el("div", { className: "library-title" });
         title.append(el("b", { text: lib.name }));
         title.addEventListener("pointerdown", () => actions.loadLibrary(lib.id));
         items.push(title);
 
-        for (const sample of SAMPLES.filter((s) => s.lib === lib.id)) {
+        for (const sample of samplesInLibrary(lib.id)) {
             const inputId = `sample-${sample.id}`;
             const checkbox = el("input", { attrs: { type: "checkbox", id: inputId } });
             checkbox.addEventListener("change", () => {
@@ -32,6 +33,7 @@ const build = () => {
         }
     }
     list.replaceChildren(...items);
+    syncChecks();
 };
 
 const syncChecks = () => {
@@ -63,4 +65,5 @@ export const initSamplePanel = () => {
         toggle();
     });
     on("samples", syncChecks);
+    on("libraries", build);
 };

@@ -2,7 +2,7 @@
 //   store -> data -> core -> audio -> actions -> ui -> main
 import * as engine from "./audio/engine.js";
 import { loadLibrary } from "./core/samples.js";
-import { SAMPLES, TICK, DEFAULT_LIBRARY } from "./data/libraries.js";
+import { allSamples, TICK, DEFAULT_LIBRARY } from "./data/libraries.js";
 import { initPads } from "./ui/pads.js";
 import { initTrack } from "./ui/track.js";
 import { initTrackInput } from "./ui/trackInput.js";
@@ -13,7 +13,7 @@ import { initLightshow } from "./ui/lightshow.js";
 import { initKeyboard } from "./ui/keyboard.js";
 import { initHelp } from "./ui/help.js";
 
-engine.load([...SAMPLES, TICK]);
+engine.load([...allSamples(), TICK]);
 
 // The AudioContext can only start after a user gesture.
 const unlockAudio = () => engine.resume();

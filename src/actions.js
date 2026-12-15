@@ -254,6 +254,7 @@ export const loadSong = (code) => {
             song.addNotes(parsed.notes);
         }, () => 0)
     );
+    return { missing: parsed.missing }; // samples skipped because this browser doesn't have them
 };
 
 export const loadPreset = (name) => {

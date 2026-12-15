@@ -417,6 +417,22 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   });
   assert(Math.abs(al.top) <= 2 && Math.abs(al.bottom) <= 2 && al.between, `slider spans measures track to counter, between measures and ? (${al.top}, ${al.bottom})`);
 
+  // song codes with samples this browser doesn't have
+  const alerts = [];
+  const onAlert = d => { if (d.type() === 'alert') alerts.push(d.message()); };
+  page.on('dialog', onAlert);
+  await page.evaluate(() => { document.querySelector('#code-input').value = JSON.stringify({ bpm: 100, measures: 1, notes: [
+    { audioSrc: './sounds/kick.wav', fraction: 0 },
+    { audioSrc: './sounds/nope.wav', fraction: 0.25 },
+    { audioSrc: 'user:0123456789abcdef', name: 'My Kick', fraction: 0.5 } ] }); });
+  await page.dispatchEvent('#enter-code-button', 'pointerdown');
+  await page.waitForTimeout(100);
+  page.off('dialog', onAlert);
+  s = await S();
+  assert(s.notes === 1 && s.bpm === 100, 'unknown samples are skipped, the rest of the song loads');
+  assert(alerts.length === 1 && /2 samples you don't have/.test(alerts[0]) && /nope\.wav/.test(alerts[0]) && /My Kick/.test(alerts[0]),
+    `missing samples are named in an alert (${JSON.stringify(alerts[0])})`);
+
   // walkthrough
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Slash');

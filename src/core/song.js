@@ -1,7 +1,7 @@
 // Notes and selection. Plain data only; no DOM.
 import { state, emit } from "../store.js";
 import { mod1, quantizeFraction, trackDurationMs } from "./timing.js";
-import { sampleById, sampleBySrc } from "../data/libraries.js";
+import { sampleBySrc, sampleById, findUserSample } from "../data/libraries.js";
 
 const DEDUPE_MS = 10; // same sample closer than this = one note
 export const VOLUME_MIN = 0.05;
@@ -173,15 +173,17 @@ export const parseSong = (code) => {
     }
     const duration = trackDurationMs(bpm, measures);
     const notes = [];
+    const missing = new Set(); // names of samples this browser doesn't have
     for (const n of obj.notes) {
-        const sample = sampleBySrc(n.audioSrc);
+        const src = String(n.audioSrc);
+        const sample = src.startsWith("user:") ? findUserSample(src, n.name) : sampleBySrc(src);
         if (!sample) {
-            console.warn("Unknown sample in song code:", n.audioSrc);
+            missing.add(n.name ?? src.split("/").pop());
             continue;
         }
         const fraction = typeof n.fraction === "number" ? n.fraction : Number(n.ms) / duration;
         const volume = n.volume === undefined ? undefined : Number(n.volume); // clamped in addNotes
         if (Number.isFinite(fraction)) notes.push({ sampleId: sample.id, fraction, volume });
     }
-    return { bpm, measures, notes };
+    return { bpm, measures, notes, missing: [...missing] };
 };

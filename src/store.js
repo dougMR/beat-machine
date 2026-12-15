@@ -12,6 +12,7 @@
 //   grid       a 16th-note boundary was reached during playback ({ sixteenth })
 //   hit        a sample sounded ({ sampleId, noteId? })
 //   cleared    notes were cut/cleared (for the X light)
+//   libraries  sample libraries or their samples changed (user samples)
 
 export const state = {
     bpm: 120,

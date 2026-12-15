@@ -1,7 +1,10 @@
-// Sample libraries. Order matters: a sample's global index is its id,
-// and active samples are laid out on the pad / track in id order.
+// Sample registry. Built-in libraries first; user samples (see
+// src/userSamples.js) are appended at runtime. A sample's index is its id, and
+// active samples are laid out on the pad / track in id order. Entries are never
+// removed within a session, only hidden, so undo snapshots stay valid.
+import { emit } from "../store.js";
 
-export const LIBRARIES = [
+const BUILTIN_LIBRARIES = [
     {
         id: "standard",
         name: "standard",
@@ -50,15 +53,59 @@ export const LIBRARIES = [
 
 export const DEFAULT_LIBRARY = "standard";
 
-let nextId = 0;
-export const SAMPLES = LIBRARIES.flatMap((lib) =>
-    lib.samples.map(([name, src]) => ({ id: nextId++, name, src, lib: lib.id }))
-);
+const libraries = BUILTIN_LIBRARIES.map(({ id, name }) => ({ id, name }));
+const samples = BUILTIN_LIBRARIES.flatMap((lib) =>
+    lib.samples.map(([name, src]) => ({ name, src, lib: lib.id }))
+).map((s, id) => ({ id, ...s }));
+const bySrc = new Map(samples.map((s) => [s.src, s]));
 
-const bySrc = new Map(SAMPLES.map((s) => [s.src, s]));
-export const sampleById = (id) => SAMPLES[id];
+export const allLibraries = () => libraries;
+export const allSamples = () => samples;
+export const sampleById = (id) => samples[id];
 export const sampleBySrc = (src) => bySrc.get(src);
-export const samplesInLibrary = (libId) => SAMPLES.filter((s) => s.lib === libId);
+export const samplesInLibrary = (libId) => samples.filter((s) => s.lib === libId && !s.hidden);
+
+// ---------- runtime additions (user samples) ----------
+// "libraries" is emitted whenever the set of libraries or samples changes.
+
+export const addLibrary = ({ id, name }) => {
+    let lib = libraries.find((l) => l.id === id);
+    if (lib) lib.name = name;
+    else libraries.push((lib = { id, name }));
+    emit("libraries");
+    return lib;
+};
+
+export const removeLibrary = (id) => {
+    const i = libraries.findIndex((l) => l.id === id);
+    if (i === -1) return;
+    libraries.splice(i, 1);
+    for (const s of samples) if (s.lib === id) s.hidden = true;
+    emit("libraries");
+};
+
+export const addSample = (fields) => {
+    const sample = { id: samples.length, ...fields };
+    samples.push(sample);
+    bySrc.set(sample.src, sample);
+    emit("libraries");
+    return sample;
+};
+
+export const updateSample = (id, fields) => {
+    const sample = samples[id];
+    if (fields.src && fields.src !== sample.src) {
+        bySrc.delete(sample.src);
+        bySrc.set(fields.src, sample);
+    }
+    Object.assign(sample, fields);
+    emit("libraries");
+    return sample;
+};
+
+// A user sample referenced by a song code: exact content match first, then by name.
+export const findUserSample = (src, name) =>
+    bySrc.get(src) ?? samples.find((s) => s.hash && !s.hidden && s.name === name);
 
 // Metronome click while recording. Not a pad sample.
 export const TICK = { id: "tick", src: "./sounds/metronone-tick.wav" };
