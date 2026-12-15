@@ -15,20 +15,24 @@ let mode = null;
 let dragStartX = 0;
 let dragDelta = 0;
 let marqueeStart = null;
+// Track rect, measured once per gesture: reading it on every pointermove
+// after style writes would force a synchronous layout each time.
+let rect = null;
 
-const pointInTrack = (event) => {
-    const rect = trackEl.getBoundingClientRect();
-    return {
-        x: clamp(event.clientX - rect.left, 0, rect.width),
-        y: clamp(event.clientY - rect.top, 0, rect.height),
-        rect,
-    };
+const beginGesture = (nextMode) => {
+    mode = nextMode;
+    rect = trackEl.getBoundingClientRect();
 };
+
+const pointInTrack = (event) => ({
+    x: clamp(event.clientX - rect.left, 0, rect.width),
+    y: clamp(event.clientY - rect.top, 0, rect.height),
+});
 
 // ---------- playhead ----------
 
 const scrubTo = (event) => {
-    const { x, rect } = pointInTrack(event);
+    const { x } = pointInTrack(event);
     actions.seek(clamp(x / rect.width, 0, 0.9999));
 };
 
@@ -49,7 +53,7 @@ const updateMarquee = (point) => {
         width: `${box.right - box.left}px`,
         height: `${box.bottom - box.top}px`,
     });
-    const { width, height } = point.rect;
+    const { width, height } = rect;
     const inside = state.notes.filter((note) => {
         const f = effectiveFraction(note);
         const y = rowY(note.sampleId);
@@ -65,11 +69,11 @@ const updateMarquee = (point) => {
 
 export const initTrackInput = () => {
     playheadEl.addEventListener("pointerdown", (event) => {
-        mode = "playhead";
+        beginGesture("playhead");
         event.stopPropagation();
     });
     gutterEl.addEventListener("pointerdown", (event) => {
-        mode = "playhead";
+        beginGesture("playhead");
         scrubTo(event);
     });
 
@@ -78,7 +82,7 @@ export const initTrackInput = () => {
         if (!icon) return;
         event.stopPropagation(); // no marquee
         if (icon.classList.contains("selected")) {
-            mode = "icons";
+            beginGesture("icons");
             dragStartX = event.clientX;
             dragDelta = 0;
         }
@@ -92,7 +96,7 @@ export const initTrackInput = () => {
 
     trackEl.addEventListener("pointerdown", (event) => {
         if (mode || !state.editing) return;
-        mode = "marquee";
+        beginGesture("marquee");
         const point = pointInTrack(event);
         marqueeStart = point;
         marqueeEl.classList.add("on");
@@ -104,21 +108,26 @@ export const initTrackInput = () => {
         if (mode === "playhead") {
             scrubTo(event);
         } else if (mode === "icons") {
-            dragDelta = (event.clientX - dragStartX) / trackEl.getBoundingClientRect().width;
+            dragDelta = (event.clientX - dragStartX) / rect.width;
             previewDrag(dragDelta);
         } else if (mode === "marquee") {
             updateMarquee(pointInTrack(event));
         }
     });
 
-    document.addEventListener("pointerup", (event) => {
+    const endGesture = (event) => {
         if (mode === "icons") {
             // Like the original: releasing commits the move and deselects.
-            actions.moveSelected(dragDelta);
+            // A cancelled drag (pointercancel) is dropped instead.
+            if (event.type === "pointerup") actions.moveSelected(dragDelta);
+            else previewDrag(0); // snap icons back
         } else if (mode === "marquee") {
             marqueeEl.classList.remove("on");
             trackEl.releasePointerCapture?.(event.pointerId);
         }
         mode = null;
-    });
+        rect = null;
+    };
+    document.addEventListener("pointerup", endGesture);
+    document.addEventListener("pointercancel", endGesture);
 };

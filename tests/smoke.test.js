@@ -77,6 +77,27 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   assert(!s.playing, 'space stops');
   await page.locator('#measures-slider').fill('2');
 
+  // no audio after stop (a late worker tick must not schedule anything)
+  const hitsAfterStop = await page.evaluate(async () => { const n = window.__hits; await new Promise(r => setTimeout(r, 300)); return window.__hits - n; });
+  assert(hitsAfterStop === 0, 'no hits after stop');
+
+  // frame pacing while playing with the busiest lightshow. Guards against
+  // per-frame layout/paint regressions (moving the playhead with `left`
+  // repainted the blended background and dropped ~1 in 7 frames).
+  const frames = await page.evaluate(async () => {
+    const a = await import('/src/actions.js');
+    a.setLightshow(16);
+    await a.togglePlay();
+    const times = []; let last = performance.now(), run = true;
+    const tick = () => { const now = performance.now(); times.push(now - last); last = now; if (run) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    await new Promise(r => setTimeout(r, 2000));
+    run = false; a.togglePlay(); a.setLightshow(-1);
+    const x = times.slice(5).sort((p, q) => p - q);
+    return { p95: x[Math.floor(x.length * 0.95)], slow: x.filter(v => v > 25).length, n: x.length };
+  });
+  assert(frames.p95 < 20 && frames.slow <= frames.n * 0.03, `frame pacing p95 ${frames.p95.toFixed(1)}ms, ${frames.slow}/${frames.n} frames > 25ms`);
+
   // quantize via light click (was a ReferenceError)
   await page.click('#quantize-light');
   assert((await S()).quantizeOn, 'Q light toggles quantize');

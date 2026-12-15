@@ -458,15 +458,20 @@ button.on {
     box-sizing: border-box;
 }
 #playhead {
+    /* Moved with transform (set from JS via --x) so it stays on its own
+       compositor layer; animating `left` repainted the blended background
+       every frame and dropped ~1 in 7 frames. */
     position: absolute;
     z-index: 10;
+    left: 0;
     bottom: 0;
-    /* height: var(--track-height); */
     height: 100%;
+    --x: 0px;
+    transform: translateX(var(--x));
+    will-change: transform;
     transition: box-shadow 0.3s;
-    /* transform: translateX(-50%); */
     box-shadow: none;
-    /* box-sizing: border-box; */
+    touch-action: none;
 }
 #playhead::after {
     /* white bar
@@ -495,7 +500,7 @@ button.on {
 #playhead.on {
     box-shadow: 0 0 1rem 5px white;
     transition: box-shadow 0.02s;
-    transform: translateX(-50%);
+    transform: translateX(calc(var(--x) - 50%));
     background-color: white;
     width: 2px;
 }
@@ -1005,4 +1010,12 @@ section#keys-help-panel .close:hover {
     text-shadow: 0.2em -0.2em 0.2em black;
     min-width: 16em;
     margin: 1vh 0 2vh;
+}
+
+/* Let pointer drags on these reach the app instead of becoming scroll/zoom
+   gestures (a browser-started pan cancels the drag with pointercancel). */
+#keys,
+#track,
+#playhead-gutter {
+    touch-action: none;
 }

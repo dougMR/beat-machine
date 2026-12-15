@@ -1,6 +1,8 @@
 // Track view: beat grid, note icons, playhead, position counter.
-// Everything is positioned in percentages, so resizing needs no redraw.
+// Grid and icons are positioned in percentages, so resizing needs no redraw.
+// The playhead moves every frame, so it uses a pixel transform (compositor only).
 import { state, on } from "../store.js";
+import { outputLatency } from "../audio/engine.js";
 import { effectiveFraction } from "../core/song.js";
 import { counterParts, mod1 } from "../core/timing.js";
 import { $, el, flash } from "./dom.js";
@@ -12,6 +14,8 @@ export const iconsEl = $("#beat-icons");
 const counterEl = $("#counter");
 
 const icons = new Map(); // noteId -> icon element
+let trackWidth = trackEl.clientWidth;
+let counterText = "";
 
 // Vertical placement of a sample's row, as a fraction of track height.
 export const rowY = (sampleId) => {
@@ -73,9 +77,11 @@ export const previewDrag = (delta) => {
 };
 
 const renderPosition = () => {
-    playheadEl.style.left = `${state.position * 100}%`;
+    playheadEl.style.setProperty("--x", `${state.position * trackWidth}px`);
     const { measure, beat, ms } = counterParts(state.position, state.bpm, state.measures);
-    counterEl.textContent = `measure ${measure} beat ${beat} ms ${String(ms).padStart(4, "0")}`;
+    const latencyMs = Math.round(outputLatency() * 1000);
+    const text = `measure ${measure} beat ${beat} ms ${String(ms).padStart(4, "0")} · out ${latencyMs}ms`;
+    if (text !== counterText) counterEl.textContent = counterText = text;
 };
 
 export const initTrack = () => {
@@ -94,6 +100,10 @@ export const initTrack = () => {
         if (noteId === undefined || state.recording || state.selected.has(noteId)) return;
         flash(icons.get(noteId));
     });
+    new ResizeObserver(() => {
+        trackWidth = trackEl.clientWidth;
+        renderPosition();
+    }).observe(trackEl);
     drawGrid();
     renderPosition();
 };

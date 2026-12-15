@@ -1,6 +1,6 @@
 // Play/stop/seek with a look-ahead scheduler ("A Tale of Two Clocks"):
-// a timer schedules audio slightly ahead on the AudioContext clock, so timing
-// doesn't depend on frame rate. Visual events are queued with the same
+// a worker timer schedules audio slightly ahead on the AudioContext clock, so
+// timing doesn't depend on frame rate or main-thread load. Visual events are queued with the same
 // timestamps and released by requestAnimationFrame when they become audible.
 import { state, set, emit } from "../store.js";
 import * as engine from "./engine.js";
@@ -11,6 +11,7 @@ import { TICK } from "../data/libraries.js";
 const LOOKAHEAD_S = 0.1;
 const TIMER_MS = 25;
 const START_DELAY_S = 0.03;
+const STALE_VISUAL_S = 0.1; // skip visual events this late (e.g. after a hidden tab)
 const SIXTEENTHS_PER_MEASURE = 16;
 
 // Position is "unwrapped": loop n spans [n, n+1). anchorTime (context clock)
@@ -19,8 +20,12 @@ let anchorTime = 0;
 let anchorPos = 0;
 let scheduledUntil = 0;
 let playStartTime = 0; // context time playback began (nothing is audible before it)
-let timer = null;
 let raf = null;
+
+const clock = new Worker(new URL("./clock.worker.js", import.meta.url));
+clock.onmessage = () => schedule();
+const startClock = () => clock.postMessage({ intervalMs: TIMER_MS });
+const stopClock = () => clock.postMessage({ intervalMs: 0 });
 let visualQueue = []; // { time, type, detail }, sorted by time
 
 const durationS = () => trackDurationMs(state.bpm, state.measures) / 1000;
@@ -34,9 +39,13 @@ export const getPosition = () => {
     return mod1(posAt(t));
 };
 
-const queueVisual = (time, type, detail) => visualQueue.push({ time, type, detail });
+// While the tab is hidden rAF doesn't run, so don't queue visuals at all.
+const queueVisual = (time, type, detail) => {
+    if (!document.hidden) visualQueue.push({ time, type, detail });
+};
 
 const schedule = () => {
+    if (!state.playing) return; // a worker tick can arrive just after stop()
     const end = engine.now() + LOOKAHEAD_S;
     if (end <= scheduledUntil) return;
     const u0 = posAt(scheduledUntil);
@@ -72,8 +81,8 @@ const frame = () => {
     const heard = engine.now() - engine.outputLatency();
     let i = 0;
     while (i < visualQueue.length && visualQueue[i].time <= heard) {
-        const { type, detail } = visualQueue[i++];
-        emit(type, detail);
+        const { time, type, detail } = visualQueue[i++];
+        if (heard - time < STALE_VISUAL_S) emit(type, detail);
     }
     if (i) visualQueue = visualQueue.slice(i);
     state.position = getPosition();
@@ -99,14 +108,14 @@ export const play = async () => {
     playStartTime = engine.now() + START_DELAY_S;
     reanchor(state.position, playStartTime);
     schedule();
-    timer = setInterval(schedule, TIMER_MS);
+    startClock();
     raf = requestAnimationFrame(frame);
 };
 
 export const stop = () => {
     if (!state.playing) return;
     const position = getPosition();
-    clearInterval(timer);
+    stopClock();
     cancelAnimationFrame(raf);
     engine.cancelScheduled();
     visualQueue = [];
