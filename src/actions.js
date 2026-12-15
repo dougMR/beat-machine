@@ -2,6 +2,7 @@
 import { state, set, emit } from "./store.js";
 import * as engine from "./audio/engine.js";
 import * as transport from "./audio/transport.js";
+import { renderMix, encodeWav } from "./audio/exportWav.js";
 import * as song from "./core/song.js";
 import * as samples from "./core/samples.js";
 import * as clipboard from "./core/clipboard.js";
@@ -186,6 +187,42 @@ export const setSampleActive = (sampleId, active) => {
 // ---------- song code ----------
 
 export const getSongCode = () => song.serializeSong();
+
+// Mix the song offline and save it as a WAV. Where the browser supports it
+// (Chrome/Edge on a secure origin) the user picks the folder and name;
+// elsewhere it's an ordinary download.
+const EXPORT_LOOPS = [1, 2, 4, 8];
+export const exportWav = async ({ loops = 4 } = {}) => {
+    if (!EXPORT_LOOPS.includes(loops)) loops = 4;
+    const name = `beatmachine-${state.bpm}bpm-${state.measures}m-x${loops}.wav`;
+
+    // Ask first: the picker needs the click's user activation, which a render could outlast.
+    let handle = null;
+    if (window.showSaveFilePicker) {
+        try {
+            handle = await window.showSaveFilePicker({
+                suggestedName: name,
+                id: "beatmachine-export", // reopens in the last folder used
+                startIn: "downloads",
+                types: [{ description: "WAV audio", accept: { "audio/wav": [".wav"] } }],
+            });
+        } catch (err) {
+            if (err.name === "AbortError") return; // cancelled: nothing rendered or saved
+            throw err;
+        }
+    }
+
+    const blob = encodeWav(await renderMix({ loops }));
+    if (handle) {
+        const out = await handle.createWritable();
+        await out.write(blob);
+        await out.close();
+        return;
+    }
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 0);
+};
 
 export const loadSong = (code) => {
     const parsed = song.parseSong(code); // throws on bad input

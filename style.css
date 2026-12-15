@@ -1030,3 +1030,7 @@ section#keys-help-panel .close:hover {
 #playhead-gutter {
     touch-action: none;
 }
+#track-tools button:disabled {
+    opacity: 0.5;
+    cursor: progress;
+}

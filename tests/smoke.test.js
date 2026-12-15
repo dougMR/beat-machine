@@ -297,6 +297,76 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   s = await S();
   assert(s.notes === 0 && s.bpm === 120 && s.measures === 2 && s.activeSampleIds.length === 11, 'undo reaches the start-up state and stops there');
 
+  // WAV export: offline mixdown
+  const wav = (setup) => page.evaluate(async (setup) => {
+    const { state } = await import('/src/store.js');
+    const song = await import('/src/core/song.js');
+    const engine = await import('/src/audio/engine.js');
+    const { renderMix, encodeWav } = await import('/src/audio/exportWav.js');
+    const { trackDurationMs } = await import('/src/core/timing.js');
+    if (setup === 'single') { song.clearNotes(); song.addNote(state.activeSampleIds[0], 0.3); }
+    const audio = await renderMix({ loops: 4 });
+    const head = new Uint8Array(await encodeWav(audio).slice(0, 44).arrayBuffer());
+    const data = audio.getChannelData(0);
+    let first = -1, peak = 0;
+    for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; if (first < 0 && v > 1e-4) first = i; }
+    const loopLen = trackDurationMs(state.bpm, state.measures) / 1000 * audio.sampleRate;
+    return { riff: String.fromCharCode(...head.slice(0, 4)) + String.fromCharCode(...head.slice(8, 12)),
+             length: audio.length, loopLen, rate: audio.sampleRate, first, peak, channels: audio.numberOfChannels,
+             expectedFirst: Math.round(0.3 * loopLen), notes: state.notes.length };
+  }, setup);
+  let w = await wav('empty');
+  assert(w.notes === 0 && w.peak === 0 && w.length >= 4 * w.loopLen - 1, 'empty song exports 4 loops of silence');
+  w = await wav('single');
+  assert(w.riff === 'RIFFWAVE' && w.channels === 2, 'WAV header and stereo');
+  assert(Math.abs(w.first - w.expectedFirst) <= 2, `export onset sample-accurate (${w.first} vs ${w.expectedFirst})`);
+  await page.selectOption('#presets-select', 'beat-6');
+
+  // Save dialog (File System Access): stub the picker, since a real one would block the test
+  await page.evaluate(() => {
+    window.__renders = 0;
+    const orig = OfflineAudioContext.prototype.startRendering;
+    OfflineAudioContext.prototype.startRendering = function () { window.__renders++; return orig.call(this); };
+    window.__realPicker = window.showSaveFilePicker;
+    window.showSaveFilePicker = async (opts) => {
+      window.__pickerOpts = opts;
+      const chunks = [];
+      return { createWritable: async () => ({ write: async (b) => chunks.push(b), close: async () => { window.__saved = new Uint8Array(await new Blob(chunks).arrayBuffer()); } }) };
+    };
+  });
+  await page.click('#export-wav-button');
+  await page.waitForFunction(() => window.__saved);
+  const saved = await page.evaluate(() => ({ name: window.__pickerOpts.suggestedName, accept: Object.keys(window.__pickerOpts.types[0].accept)[0],
+    riff: String.fromCharCode(...window.__saved.slice(0, 4)), size: window.__saved.length, renders: window.__renders }));
+  assert(/^beatmachine-\d+bpm-\dm-x4\.wav$/.test(saved.name) && saved.accept === 'audio/wav' && saved.riff === 'RIFF' && saved.size > 44 + 4 * 2 * 44100 && saved.renders === 1,
+    `save dialog: suggested name and WAV written to the chosen file (${saved.name}, ${saved.size} bytes)`);
+  await page.evaluate(() => {
+    window.__renders = 0;
+    window.showSaveFilePicker = async () => { throw new DOMException('cancelled', 'AbortError'); };
+  });
+  await page.click('#export-wav-button');
+  await page.waitForTimeout(300);
+  assert(await page.evaluate(() => window.__renders) === 0 && !(await page.locator('#export-wav-button').isDisabled()), 'cancelling the save dialog renders nothing and re-enables the button');
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; }); // browsers without the API: plain download (delete would expose the native one)
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export-wav-button')]);
+  const bytes = require('fs').statSync(await download.path()).size;
+  assert(/^beatmachine-\d+bpm-\dm-x4\.wav$/.test(download.suggestedFilename()) && bytes > 44 + 4 * 2 * 44100,
+    `export button downloads a WAV (${download.suggestedFilename()}, ${bytes} bytes)`);
+  assert(!(await page.locator('#export-wav-button').isDisabled()), 'export button re-enabled after render');
+  await page.selectOption('#export-loops', '1');
+  const [dl1] = await Promise.all([page.waitForEvent('download'), page.click('#export-wav-button')]);
+  const bytes1 = require('fs').statSync(await dl1.path()).size;
+  // Both carry the same ring-out tail, so they differ by exactly 3 loops of 16-bit stereo.
+  const loopBytes = await page.evaluate(async () => {
+    const { state } = await import('/src/store.js');
+    const { trackDurationMs } = await import('/src/core/timing.js');
+    const engine = await import('/src/audio/engine.js');
+    return trackDurationMs(state.bpm, state.measures) / 1000 * engine.sampleRate() * 4;
+  });
+  assert(/-x1\.wav$/.test(dl1.suggestedFilename()) && Math.abs(bytes - bytes1 - 3 * loopBytes) <= 8,
+    `loop picker: 4× export is exactly 3 loops longer than 1× (${dl1.suggestedFilename()}, ${bytes1} vs ${bytes} bytes)`);
+
   // walkthrough
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Slash');

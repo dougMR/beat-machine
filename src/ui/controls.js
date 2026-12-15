@@ -81,6 +81,22 @@ export const initControls = () => {
     copyButton.addEventListener("pointerdown", actions.copy);
     pasteButton.addEventListener("pointerdown", actions.paste);
 
+    // Audio export (disabled while rendering)
+    const exportButton = $("#export-wav-button");
+    const loopsSelect = $("#export-loops");
+    loopsSelect.addEventListener("change", blurActive);
+    exportButton.addEventListener("click", async () => {
+        exportButton.disabled = true;
+        try {
+            await actions.exportWav({ loops: Number(loopsSelect.value) });
+        } catch (err) {
+            console.error(err);
+            window.alert("The export failed.");
+        } finally {
+            exportButton.disabled = false;
+        }
+    });
+
     // Song code
     $("#get-code-button").addEventListener("pointerdown", () =>
         navigator.clipboard.writeText(actions.getSongCode())

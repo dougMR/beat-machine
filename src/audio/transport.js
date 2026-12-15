@@ -5,7 +5,7 @@
 import { state, set, emit } from "../store.js";
 import * as engine from "./engine.js";
 import { trackDurationMs, mod1 } from "../core/timing.js";
-import { effectiveFraction } from "../core/song.js";
+import { hitsBetween } from "../core/song.js";
 import { TICK } from "../data/libraries.js";
 
 const LOOKAHEAD_S = 0.1;
@@ -52,16 +52,10 @@ const schedule = () => {
     const u1 = posAt(end);
 
     // Notes in [u0, u1), across loop boundaries
-    for (let loop = Math.floor(u0); loop <= Math.floor(u1); loop++) {
-        for (const note of state.notes) {
-            const f = effectiveFraction(note);
-            if (f >= 1) continue; // beyond a shortened track
-            const u = loop + f;
-            if (u < u0 || u >= u1) continue;
-            const t = timeAt(u);
-            engine.play(note.sampleId, t);
-            queueVisual(t, "hit", { sampleId: note.sampleId, noteId: note.id });
-        }
+    for (const { u, sampleId, noteId } of hitsBetween(u0, u1)) {
+        const t = timeAt(u);
+        engine.play(sampleId, t);
+        queueVisual(t, "hit", { sampleId, noteId });
     }
 
     // 16th-note grid (beat light, lightshow, metronome)

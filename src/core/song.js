@@ -13,6 +13,21 @@ export const effectiveFraction = (note) =>
         ? quantizeFraction(note.fraction, state.quantizePrecision, state.measures)
         : note.fraction;
 
+// Hits in unwrapped positions [u0, u1); loop n spans [n, n+1). Shared by the
+// live scheduler and the offline mixdown so they can't disagree.
+export const hitsBetween = (u0, u1) => {
+    const hits = [];
+    for (let loop = Math.floor(u0); loop <= Math.floor(u1); loop++) {
+        for (const note of state.notes) {
+            const f = effectiveFraction(note);
+            if (f >= 1) continue; // beyond a shortened track
+            const u = loop + f;
+            if (u >= u0 && u < u1) hits.push({ u, sampleId: note.sampleId, noteId: note.id });
+        }
+    }
+    return hits;
+};
+
 const isDuplicate = (a, b) => {
     if (a.sampleId !== b.sampleId) return false;
     let d = Math.abs(a.fraction - b.fraction);

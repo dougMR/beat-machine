@@ -9,6 +9,8 @@ const buffers = new Map(); // id -> AudioBuffer
 const pending = new Map(); // source -> start time, for sources scheduled in the future
 
 export const now = () => ctx.currentTime;
+export const sampleRate = () => ctx.sampleRate;
+export const buffer = (id) => buffers.get(id); // decoded AudioBuffer, for offline rendering
 
 // Seconds between "scheduled at t" and "heard at t".
 export const outputLatency = () => (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
