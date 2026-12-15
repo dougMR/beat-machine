@@ -367,6 +367,56 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   assert(/-x1\.wav$/.test(dl1.suggestedFilename()) && Math.abs(bytes - bytes1 - 3 * loopBytes) <= 8,
     `loop picker: 4× export is exactly 3 loops longer than 1× (${dl1.suggestedFilename()}, ${bytes1} vs ${bytes} bytes)`);
 
+  // per-note volume slider
+  const vol = (fn, arg) => page.evaluate(async ([fn, arg]) => {
+    const actions = await import('/src/actions.js');
+    const { state } = await import('/src/store.js');
+    const song = await import('/src/core/song.js');
+    return new Function('actions', 'state', 'song', 'arg', fn)(actions, state, song, arg);
+  }, [fn, arg]);
+  await page.selectOption('#presets-select', 'beat-3');
+  await vol('actions.setSelection([])');
+  const volBox = page.locator('#note-volume');
+  assert(await volBox.evaluate(e => getComputedStyle(e).visibility) === 'hidden', 'volume slider hidden with no selection');
+  const picked = await vol('const ids = state.notes.slice(0, 3).map(n => n.id); actions.setSelection(ids); return ids;');
+  assert(await volBox.evaluate(e => getComputedStyle(e).visibility) === 'visible', 'volume slider shown with a selection');
+  for (const v of ['120', '140', '150']) await page.locator('#note-volume-slider').fill(v);
+  let v = await vol('return { sel: state.notes.filter(n => arg.includes(n.id)).map(n => n.volume), rest: state.notes.filter(n => !arg.includes(n.id) && n.volume !== undefined).length }', picked);
+  assert(v.sel.every(x => x === 1.5) && v.rest === 0, 'slider sets only the selected notes (150%)');
+  assert(await page.locator('#note-volume .value').textContent() === '150%', 'readout shows 150%');
+  assert(await page.locator('.beat-icon[data-vol="150%"]').count() === 3, '150% label under each adjusted icon');
+  const volCode = await vol('return actions.getSongCode()');
+  assert(JSON.parse(volCode).notes.filter(n => n.volume === 1.5).length === 3, 'song code carries volume');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press(undoKey);
+  assert(await vol('return state.notes.every(n => n.volume === undefined)'), 'one undo reverts the whole volume drag');
+  await vol('actions.loadSong(arg)', volCode);
+  assert(await vol('return state.notes.filter(n => n.volume === 1.5).length') === 3, 'song code round-trips volume');
+  await vol('song.setVolume(state.notes.slice(0, 1).map(n => n.id), 0.5); actions.setSelection([state.notes[0].id, state.notes[1].id])');
+  assert(await page.locator('#note-volume .value').textContent() === 'mixed', 'readout shows mixed volumes');
+  await vol('actions.setSelection([state.notes[0].id]); actions.copy(); actions.seek(0.37); actions.paste()');
+  assert(await vol('return state.notes.filter(n => n.volume === 0.5).length') === 2, 'copy/paste keeps volume');
+  await vol('actions.setSelection(state.notes.filter(n => n.volume === 0.5).map(n => n.id))');
+  await page.dblclick('#note-volume .value');
+  assert(await vol('return state.notes.filter(n => state.selected.has(n.id)).every(n => n.volume === undefined)'), 'double-click readout resets to 100%');
+  const gainRatio = await page.evaluate(async () => {
+    const { state } = await import('/src/store.js');
+    const song = await import('/src/core/song.js');
+    const { renderMix } = await import('/src/audio/exportWav.js');
+    const peak = async () => { const d = (await renderMix({ loops: 1 })).getChannelData(0); let p = 0; for (const x of d) p = Math.max(p, Math.abs(x)); return p; };
+    song.clearNotes(); const n = song.addNote(state.activeSampleIds[0], 0.25);
+    const full = await peak(); song.setVolume([n.id], 0.5); const half = await peak();
+    return half / full;
+  });
+  assert(Math.abs(gainRatio - 0.5) < 0.01, `50% volume halves the exported level (ratio ${gainRatio.toFixed(3)})`);
+  await vol('actions.setSelection(state.notes.map(n => n.id))');
+  const al = await page.evaluate(() => {
+    const r = s => document.querySelector(s).getBoundingClientRect();
+    return { top: r('#note-volume-slider').top - r('#measures-slider').top, bottom: r('#note-volume-slider').bottom - r('#counter').bottom,
+             between: r('#note-volume-slider').left > r('#measures-slider').right && r('#note-volume-slider').right < r('#help-icon').left };
+  });
+  assert(Math.abs(al.top) <= 2 && Math.abs(al.bottom) <= 2 && al.between, `slider spans measures track to counter, between measures and ? (${al.top}, ${al.bottom})`);
+
   // walkthrough
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Slash');

@@ -1,5 +1,5 @@
 // Undo/redo by snapshot. The editable song (tempo, measures, active samples,
-// notes) is small, so each step stores a copy instead of an inverse operation.
+// notes incl. volume) is small, so each step stores a copy instead of an inverse operation.
 // View/session state (quantize view, lightshow, selection, playhead, modes,
 // clipboard) is not part of history.
 import { state, emit } from "../store.js";
@@ -25,7 +25,7 @@ const sameSong = (a, b) =>
     a.notes.length === b.notes.length &&
     a.notes.every((n, i) => {
         const m = b.notes[i];
-        return n.id === m.id && n.sampleId === m.sampleId && n.fraction === m.fraction;
+        return n.id === m.id && n.sampleId === m.sampleId && n.fraction === m.fraction && n.volume === m.volume;
     });
 
 // Run `fn` as one undoable edit. Nothing is recorded if the song didn't change

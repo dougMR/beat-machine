@@ -4,6 +4,10 @@ import { mod1, quantizeFraction, trackDurationMs } from "./timing.js";
 import { sampleById, sampleBySrc } from "../data/libraries.js";
 
 const DEDUPE_MS = 10; // same sample closer than this = one note
+export const VOLUME_MIN = 0.05;
+export const VOLUME_MAX = 2;
+const clampVolume = (v) => Math.min(VOLUME_MAX, Math.max(VOLUME_MIN, v));
+export const noteVolume = (note) => note.volume ?? 1; // stored only when not 1
 
 let nextNoteId = 1;
 
@@ -22,7 +26,7 @@ export const hitsBetween = (u0, u1) => {
             const f = effectiveFraction(note);
             if (f >= 1) continue; // beyond a shortened track
             const u = loop + f;
-            if (u >= u0 && u < u1) hits.push({ u, sampleId: note.sampleId, noteId: note.id });
+            if (u >= u0 && u < u1) hits.push({ u, sampleId: note.sampleId, noteId: note.id, volume: noteVolume(note) });
         }
     }
     return hits;
@@ -53,8 +57,9 @@ const removeWhere = (predicate) => {
 
 export const addNotes = (specs) => {
     const added = [];
-    for (const { sampleId, fraction } of specs) {
+    for (const { sampleId, fraction, volume } of specs) {
         const note = { id: nextNoteId++, sampleId, fraction };
+        if (Number.isFinite(volume) && volume !== 1) note.volume = clampVolume(volume);
         removeWhere((n) => isDuplicate(n, note));
         state.notes.push(note);
         added.push(note);
@@ -91,6 +96,16 @@ export const moveNotes = (ids, delta) => {
     const movedSet = new Set(moved);
     for (const note of moved) note.fraction = mod1(note.fraction + delta);
     for (const note of moved) removeWhere((n) => !movedSet.has(n) && isDuplicate(n, note));
+    emit("notes");
+};
+
+// Set the volume (gain, 1 = 100%) of notes.
+export const setVolume = (ids, volume) => {
+    volume = clampVolume(volume);
+    for (const note of getNotes(ids)) {
+        if (volume === 1) delete note.volume;
+        else note.volume = volume;
+    }
     emit("notes");
 };
 
@@ -135,7 +150,7 @@ export const clearSelection = () => {
 };
 
 // ---------- song code (JSON import/export) ----------
-// Format: { bpm, measures, notes: [{ audioSrc, fraction }] }
+// Format: { bpm, measures, notes: [{ audioSrc, fraction, volume? }] }
 // Legacy notes may carry `ms` instead of `fraction`.
 
 export const serializeSong = () =>
@@ -145,6 +160,7 @@ export const serializeSong = () =>
         notes: state.notes.map((n) => ({
             audioSrc: sampleById(n.sampleId).src,
             fraction: n.fraction,
+            ...(n.volume !== undefined && { volume: n.volume }),
         })),
     });
 
@@ -164,7 +180,8 @@ export const parseSong = (code) => {
             continue;
         }
         const fraction = typeof n.fraction === "number" ? n.fraction : Number(n.ms) / duration;
-        if (Number.isFinite(fraction)) notes.push({ sampleId: sample.id, fraction });
+        const volume = n.volume === undefined ? undefined : Number(n.volume); // clamped in addNotes
+        if (Number.isFinite(fraction)) notes.push({ sampleId: sample.id, fraction, volume });
     }
     return { bpm, measures, notes };
 };

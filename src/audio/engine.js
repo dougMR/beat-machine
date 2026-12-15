@@ -35,12 +35,17 @@ export const load = (entries) =>
         })
     );
 
-export const play = (id, when = 0) => {
+export const play = (id, when = 0, gain = 1) => {
     const buffer = buffers.get(id);
     if (!buffer) return;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(master);
+    if (gain === 1) source.connect(master);
+    else {
+        const g = ctx.createGain(); // only for notes with a non-default volume
+        g.gain.value = gain;
+        source.connect(g).connect(master);
+    }
     const start = Math.max(when, ctx.currentTime);
     source.start(start);
     if (start > ctx.currentTime) {

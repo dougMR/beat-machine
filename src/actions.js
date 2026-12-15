@@ -106,9 +106,9 @@ export const triggerSample = (sampleId) => {
     }
 };
 
-export const previewSample = (sampleId) => {
+export const previewSample = (sampleId, volume = 1) => {
     engine.resume();
-    engine.play(sampleId);
+    engine.play(sampleId, 0, volume);
 };
 
 // ---------- selection / editing ----------
@@ -117,7 +117,7 @@ export const previewSample = (sampleId) => {
 export const selectNote = (id) => {
     if (song.addToSelection(id) && !state.playing) {
         const [note] = song.getNotes([id]);
-        if (note) previewSample(note.sampleId);
+        if (note) previewSample(note.sampleId, song.noteVolume(note));
     }
 };
 
@@ -127,7 +127,26 @@ export const setSelection = (ids) => {
     song.setSelection(ids);
     if (state.playing) return;
     for (const note of song.getNotes(ids)) {
-        if (!before.has(note.id)) previewSample(note.sampleId);
+        if (!before.has(note.id)) previewSample(note.sampleId, song.noteVolume(note));
+    }
+};
+
+// Volume of the selected notes, in percent. One drag on one selection = one undo step.
+export const setSelectedVolume = (percent) => {
+    const ids = [...state.selected];
+    const volume = Number(percent) / 100;
+    if (ids.length === 0 || !Number.isFinite(volume)) return;
+    withHistory(`volume:${ids.join()}`, () => song.setVolume(ids, volume));
+    notesChanged(); // reschedule hits already queued at the old volume
+};
+
+// Hear the selected notes at their volume (once per sample).
+export const previewSelected = () => {
+    const seen = new Set();
+    for (const note of song.getNotes([...state.selected])) {
+        if (seen.has(note.sampleId)) continue;
+        seen.add(note.sampleId);
+        previewSample(note.sampleId, song.noteVolume(note));
     }
 };
 

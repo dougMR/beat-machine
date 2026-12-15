@@ -3,7 +3,7 @@
 // The playhead moves every frame, so it uses a pixel transform (compositor only).
 import { state, on } from "../store.js";
 import { outputLatency } from "../audio/engine.js";
-import { effectiveFraction } from "../core/song.js";
+import { effectiveFraction, noteVolume } from "../core/song.js";
 import { counterParts, mod1 } from "../core/timing.js";
 import { $, el, flash } from "./dom.js";
 
@@ -54,6 +54,9 @@ const renderIcons = () => {
         }
         placeIcon(icon, effectiveFraction(note), rowY(note.sampleId));
         icon.classList.toggle("selected", state.selected.has(note.id));
+        const percent = Math.round(noteVolume(note) * 100); // shown only when not 100%
+        if (percent !== 100) icon.dataset.vol = `${percent}%`;
+        else delete icon.dataset.vol;
         live.add(note.id);
     }
     for (const [id, icon] of icons) {

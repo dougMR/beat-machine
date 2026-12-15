@@ -52,9 +52,9 @@ const schedule = () => {
     const u1 = posAt(end);
 
     // Notes in [u0, u1), across loop boundaries
-    for (const { u, sampleId, noteId } of hitsBetween(u0, u1)) {
+    for (const { u, sampleId, noteId, volume } of hitsBetween(u0, u1)) {
         const t = timeAt(u);
-        engine.play(sampleId, t);
+        engine.play(sampleId, t, volume);
         queueVisual(t, "hit", { sampleId, noteId });
     }
 

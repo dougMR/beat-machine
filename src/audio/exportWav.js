@@ -21,7 +21,12 @@ export const renderMix = async ({ loops = 4 } = {}) => {
         if (!buf) continue;
         const src = ctx.createBufferSource();
         src.buffer = buf;
-        src.connect(ctx.destination);
+        if (h.volume === 1) src.connect(ctx.destination);
+        else {
+            const g = ctx.createGain();
+            g.gain.value = h.volume;
+            src.connect(g).connect(ctx.destination);
+        }
         src.start(h.u * dur);
     }
     return ctx.startRendering();

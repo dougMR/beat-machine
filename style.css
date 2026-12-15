@@ -1034,3 +1034,64 @@ section#keys-help-panel .close:hover {
     opacity: 0.5;
     cursor: progress;
 }
+
+/* Per-note volume: a vertical slider shown while notes are selected.
+   Left/top/height are set from JS (src/ui/noteVolume.js). */
+#note-volume {
+    --slider-track-width: 16px;
+    position: absolute;
+    z-index: 5;
+    width: var(--slider-track-width);
+    transform: translateX(-50%);
+    visibility: hidden;
+}
+#note-volume.on {
+    visibility: visible;
+}
+#note-volume .info {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 0.4em;
+    align-items: flex-end;
+    white-space: nowrap;
+}
+#note-volume label,
+#note-volume .value {
+    color: gold;
+    font-family: sans-serif;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    user-select: none;
+}
+#note-volume .value {
+    font-size: 14px;
+    cursor: pointer;
+}
+#note-volume .slider {
+    writing-mode: vertical-lr;
+    direction: rtl; /* top = loudest */
+    width: var(--slider-track-width);
+    height: 100%;
+}
+
+/* Note volume (% of full) under its icon, only when not 100% */
+.beat-icon[data-vol]::after {
+    content: attr(data-vol);
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    margin-top: 2px;
+    transform: translateX(-50%);
+    transform-origin: top center;
+    font: 9px/1 sans-serif;
+    color: gold;
+    text-shadow: 0 0 2px black;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.beat-icon.selected[data-vol]::after {
+    transform: translateX(-50%) scale(0.56); /* undo the selected icon's 1.8x */
+}
