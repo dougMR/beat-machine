@@ -180,6 +180,8 @@ var megaWalkthrough =
         const showPlacard = () => {
             megaPlacard.classList.remove("hidden");
             megaHilightEl.classList.remove("hidden");
+            setHilight(); // the layout may have changed while hidden
+            positionPlacardByElement(); // and fitting needs it visible to measure
         };
 
         const positionPlacardByElement = () => {
@@ -282,6 +284,63 @@ var megaWalkthrough =
                 }
             }
             pointer.classList.add(pointerClass);
+            fitInWindow(rect, pointerSide);
+        };
+
+        // Keep the placard inside the window. If an edge is off screen, first
+        // make it narrower (keeping its anchored edge, so it grows taller), and
+        // slide it only if that still doesn't fit; then keep it in vertically
+        // and aim the pointer back at the element.
+        const FIT_MARGIN = 8;
+        const MIN_FIT_WIDTH = 200;
+        const fitInWindow = (rect, pointerSide) => {
+            if (megaPlacard.classList.contains("hidden")) return; // can't measure; showPlacard re-runs this
+            const s = megaPlacard.style;
+            const pointer = megaPlacard.querySelector(".pointer");
+            pointer.style.left = pointer.style.top = pointer.style.right = pointer.style.bottom = "";
+            s.width = s.minWidth = "";
+            megaPlacard.classList.remove("narrow");
+            const transition = s.transition;
+            s.transition = "none"; // measure where it ends up, not mid-animation
+            const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+            const maxRight = window.innerWidth - FIT_MARGIN;
+            const maxBottom = window.innerHeight - FIT_MARGIN;
+            let box = megaPlacard.getBoundingClientRect();
+            let moved = false;
+            if (box.left < FIT_MARGIN || box.right > maxRight) {
+                const anchoredRight = s.right !== "" && s.left === "";
+                const space = anchoredRight
+                    ? Math.min(box.right, maxRight) - FIT_MARGIN
+                    : maxRight - Math.max(box.left, FIT_MARGIN);
+                const width = Math.min(window.innerWidth - 2 * FIT_MARGIN, Math.max(MIN_FIT_WIDTH, space));
+                s.minWidth = "0";
+                s.width = width + "px";
+                megaPlacard.classList.add("narrow"); // dots get their own row
+                box = megaPlacard.getBoundingClientRect();
+                s.left = clamp(box.left, FIT_MARGIN, maxRight - box.width) + "px";
+                s.right = "";
+                moved = true;
+            }
+            box = megaPlacard.getBoundingClientRect();
+            if (box.top < FIT_MARGIN || box.bottom > maxBottom) {
+                s.top = clamp(box.top, FIT_MARGIN, maxBottom - box.height) + "px";
+                s.bottom = "";
+                moved = true;
+            }
+            if (moved) {
+                // aim the pointer at the element's centre along the placard's side
+                box = megaPlacard.getBoundingClientRect();
+                const half = 10; // the pointer is 20px wide
+                if (pointerSide === 0 || pointerSide === 2) {
+                    pointer.style.left = clamp(rect.left + rect.width / 2 - box.left - half, 8, box.width - 2 * half - 8) + "px";
+                    pointer.style.right = "auto";
+                } else {
+                    pointer.style.top = clamp(rect.top + rect.height / 2 - box.top - half, 8, box.height - 2 * half - 8) + "px";
+                    pointer.style.bottom = "auto";
+                }
+            }
+            megaPlacard.getBoundingClientRect(); // commit before animations resume
+            s.transition = transition;
         };
 
         window.addEventListener("keydown", (event) => {
