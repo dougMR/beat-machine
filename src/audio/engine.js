@@ -21,6 +21,7 @@ export const outputLatency = () => (ctx.outputLatency || 0) + (ctx.baseLatency |
 
 // Browsers start the context suspended until a user gesture.
 export const resume = () => (ctx.state === "suspended" ? ctx.resume() : Promise.resolve());
+export const isRunning = () => ctx.state === "running";
 
 export const setVolume = (value) => {
     master.gain.value = value;

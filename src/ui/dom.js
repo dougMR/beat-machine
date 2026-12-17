@@ -22,5 +22,8 @@ export const flash = (node, className = "on") => {
     node.classList.add(className);
 };
 
+// Phone-sized layout (style.css uses the same media query).
+export const COMPACT_QUERY = "(max-width: 700px), (max-height: 500px)";
+
 // Drop focus from a form control so keyboard shortcuts keep working.
 export const blurActive = () => document.activeElement?.blur();

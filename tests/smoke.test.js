@@ -100,23 +100,6 @@ const makeWav = ({ seconds = 0.5, silenceMs = 0, freq = 220, rate = 44100 } = {}
   const hitsAfterStop = await page.evaluate(async () => { const n = window.__hits; await new Promise(r => setTimeout(r, 300)); return window.__hits - n; });
   assert(hitsAfterStop === 0, 'no hits after stop');
 
-  // frame pacing while playing with the busiest lightshow. Guards against
-  // per-frame layout/paint regressions (moving the playhead with `left`
-  // repainted the blended background and dropped ~1 in 7 frames).
-  const frames = await page.evaluate(async () => {
-    const a = await import('/src/actions.js');
-    a.setLightshow(16);
-    await a.togglePlay();
-    const times = []; let last = performance.now(), run = true;
-    const tick = () => { const now = performance.now(); times.push(now - last); last = now; if (run) requestAnimationFrame(tick); };
-    requestAnimationFrame(tick);
-    await new Promise(r => setTimeout(r, 2000));
-    run = false; a.togglePlay(); a.setLightshow(-1);
-    const x = times.slice(5).sort((p, q) => p - q);
-    return { p95: x[Math.floor(x.length * 0.95)], slow: x.filter(v => v > 25).length, n: x.length };
-  });
-  assert(frames.p95 < 20 && frames.slow <= frames.n * 0.03, `frame pacing p95 ${frames.p95.toFixed(1)}ms, ${frames.slow}/${frames.n} frames > 25ms`);
-
   // quantize via light click (was a ReferenceError)
   await page.click('#quantize-light');
   assert((await S()).quantizeOn, 'Q light toggles quantize');
@@ -662,10 +645,138 @@ const makeWav = ({ seconds = 0.5, silenceMs = 0, freq = 220, rate = 44100 } = {}
   assert(await page.evaluate(() => document.querySelectorAll('[title]').length) === 0 && await page.evaluate(() => document.querySelectorAll('[data-tip]').length) >= 28,
     'no native title tooltips; data-tip on the controls');
 
+  // beat light starts and stops playback
+  await page.locator('#beat-light').dispatchEvent('pointerdown');
+  await page.waitForTimeout(200);
+  const playingAfterClick = (await S()).playing;
+  await page.locator('#beat-light').dispatchEvent('pointerdown');
+  await page.waitForTimeout(100);
+  assert(playingAfterClick && !(await S()).playing, 'beat light toggles play / stop');
+
   // walkthrough
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Slash');
   assert(await page.locator('.mega-placard:not(.hidden)').count() === 1, '? opens walkthrough');
+
+  // rewind / undo / redo buttons
+  await page.keyboard.press('Escape');
+  await vol('actions.seek(0.5)');
+  const notesBeforeButtons = (await S()).notes;
+  await vol('actions.setSelection(state.notes.slice(0, 1).map(n => n.id)); actions.cut()');
+  await page.click('#rewind-button');
+  assert((await S()).position === 0, 'rewind button moves the playhead to the start');
+  await page.click('#undo-button');
+  assert((await S()).notes === notesBeforeButtons && !(await page.locator('#redo-button').isDisabled()), 'undo button undoes; redo becomes available');
+  await page.click('#redo-button');
+  assert((await S()).notes === notesBeforeButtons - 1, 'redo button redoes');
+
+  // phone layouts (touch emulation): everything reachable, pads and notes tappable
+  for (const [label, viewport] of [['phone portrait 390×844', { width: 390, height: 844 }], ['iPhone SE 375×667', { width: 375, height: 667 }], ['phone 360×740', { width: 360, height: 740 }], ['phone landscape 844×390', { width: 844, height: 390 }]]) {
+    const ctx = await browser.newContext({ viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const phone = await ctx.newPage();
+    phone.on('pageerror', e => errors.push(`${label} pageerror: ${e.message}`));
+    await phone.goto(BASE);
+    await phone.waitForFunction(() => document.querySelectorAll('#keys .key').length === 11 && document.querySelectorAll('#presets-select option').length > 1);
+    await phone.selectOption('#presets-select', 'beat-3');
+    const m = await phone.evaluate(() => {
+      const inView = (r) => r.left >= 0 && r.right <= innerWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5;
+      const keys = [...document.querySelectorAll('#keys .key')].map(k => k.getBoundingClientRect());
+      const outside = [...document.querySelectorAll('#drumpad *, #track')].filter(e => { const r = e.getBoundingClientRect(); return r.width && !inView(r) && !e.closest('#note-volume'); }).map(e => e.id || e.className);
+      const tools = [...document.querySelectorAll('#track-tools > * > button, #track-tools > * > select, #track-tools > * > input, #track-tools > .tool-panel > .tool-panel > select')]
+        .filter(e => !e.hidden && e.offsetParent);
+      const unreachable = tools.filter(e => !inView(e.getBoundingClientRect())).map(e => e.id); // the toolbar wraps: no scrolling
+      return { pageOverflow: document.documentElement.scrollWidth - innerWidth, keysInView: keys.every(inView), outside, track: document.querySelector('#track').getBoundingClientRect().height, tools: tools.length, unreachable };
+    });
+    assert(m.pageOverflow <= 0 && m.keysInView && m.outside.length === 0, `${label}: no sideways overflow, all 11 pads and the controls on screen${m.outside.length ? ' (off: ' + m.outside.join(', ') + ')' : ''}`);
+    assert(m.track >= (viewport.height < 500 ? 140 : 150), `${label}: track has room (${Math.round(m.track)}px)`);
+    assert(m.tools >= 10 && m.unreachable.length === 0, `${label}: the toolbar wraps, all ${m.tools} controls on screen${m.unreachable.length ? ' (off: ' + m.unreachable.join(', ') + ')' : ''}`);
+    await phone.evaluate(async () => { window.__hits = 0; (await import('/src/store.js')).on('hit', () => window.__hits++); });
+    await phone.tap('#keys .key >> nth=2');
+    assert(await phone.evaluate(() => window.__hits) === 1, `${label}: tapping a pad plays it`);
+    await phone.evaluate(async () => (await import('/src/actions.js')).toggleEditing());
+    const hit = await phone.evaluate(() => {
+      const icon = [...document.querySelectorAll('.beat-icon')].find(i => !i.hidden && i.getBoundingClientRect().left > 30);
+      const r = icon.getBoundingClientRect();
+      return { x: r.left + r.width / 2 + 12, y: r.top + r.height / 2, id: Number(icon.dataset.id) }; // 12px off the 10px dot
+    });
+    await phone.touchscreen.tap(hit.x, hit.y);
+    await phone.waitForTimeout(100);
+    assert(await phone.evaluate(async (id) => (await import('/src/store.js')).state.selected.has(id), hit.id), `${label}: a tap 12px from a note's dot still selects it`);
+    if (label.startsWith('phone portrait')) {
+      await phone.evaluate(async () => (await import('/src/actions.js')).setSelection([]));
+      await phone.selectOption('#library-select', 'manage-user-samples');
+      const panel = await phone.locator('#user-samples-panel').boundingBox();
+      assert(panel.x >= 0 && panel.x + panel.width <= viewport.width && panel.y >= 0, 'phone: the My samples panel opens fully on screen');
+    }
+    await ctx.close();
+  }
+
+  // walkthrough balloons stay on screen and point at their element (phone and desktop)
+  for (const [label, viewport, mobile] of [['iPhone SE 375×667', { width: 375, height: 667 }, true], ['desktop 1400×900', { width: 1400, height: 900 }, false]]) {
+    const ctx = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile });
+    const wp = await ctx.newPage();
+    await wp.goto(BASE);
+    await wp.waitForFunction(() => document.querySelectorAll('#keys .key').length === 11);
+    await wp.keyboard.press('Slash');
+    const bad = [];
+    const steps = await wp.locator('.mega-placard nav li').count();
+    for (let step = 0; step < steps; step++) {
+      const r = await wp.evaluate(() => {
+        const pl = document.querySelector('.mega-placard').getBoundingClientRect();
+        const pt = document.querySelector('.mega-placard .pointer').getBoundingClientRect();
+        const el = document.querySelector('.mega-hilight').getBoundingClientRect();
+        const W = visualViewport.width, H = visualViewport.height;
+        const cx = pt.left + pt.width / 2, cy = pt.top + pt.height / 2;
+        return { title: document.querySelector('.mega-placard header .title')?.textContent,
+                 inside: pl.left >= 0 && pl.top >= 0 && pl.right <= W && pl.bottom <= H && innerWidth === W, // page not widened
+                 aims: (cx >= el.left - 2 && cx <= el.right + 2) || (cy >= el.top - 2 && cy <= el.bottom + 2) };
+      });
+      if (!r.inside || !r.aims) bad.push(`${step} ${r.title}${r.inside ? '' : ' off screen'}${r.aims ? '' : ' pointer misses'}`);
+      await wp.keyboard.press('ArrowRight');
+    }
+    assert(steps >= 18 && bad.length === 0, `${label}: all ${steps} walkthrough balloons on screen, pointing at their element${bad.length ? ' (' + bad.join('; ') + ')' : ''}`);
+    await ctx.close();
+  }
+
+  // very small phone (first iPhone SE, 320×568): doesn't fit, so the page scrolls instead of cutting controls off
+  {
+    const ctx = await browser.newContext({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+    const tiny = await ctx.newPage();
+    await tiny.goto(BASE);
+    await tiny.waitForFunction(() => document.querySelectorAll('#keys .key').length === 11);
+    const t = await tiny.evaluate(() => {
+      const app = document.querySelector('.mega-drum-machine');
+      app.scrollTop = app.scrollHeight;
+      const tools = [...document.querySelectorAll('#track-tools button, #track-tools select, #track-tools input')].filter(e => !e.hidden && e.offsetParent);
+      return { scrolls: app.scrollHeight > app.clientHeight, sideways: document.documentElement.scrollWidth - innerWidth,
+               off: tools.filter(e => { const r = e.getBoundingClientRect(); return r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5 || r.left < 0; }).map(e => e.id) };
+    });
+    assert(t.scrolls && t.sideways <= 0 && t.off.length === 0, `320×568: page scrolls vertically and every toolbar control can be reached${t.off.length ? ' (not: ' + t.off.join(', ') + ')' : ''}`);
+    await ctx.close();
+  }
+
+  // frame pacing while playing with the busiest lightshow. Guards against
+  // per-frame layout/paint regressions (moving the playhead with `left`
+  // repainted the blended background and dropped ~1 in 7 frames).
+  // Runs last and measures twice before failing: a loaded machine skews it,
+  // and an early failure would hide every check after it.
+  const measureFrames = () => page.evaluate(async () => {
+    const a = await import('/src/actions.js');
+    a.setLightshow(16);
+    await a.togglePlay();
+    const times = []; let last = performance.now(), run = true;
+    const tick = () => { const now = performance.now(); times.push(now - last); last = now; if (run) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    await new Promise(r => setTimeout(r, 2000));
+    run = false; a.togglePlay(); a.setLightshow(-1);
+    const x = times.slice(5).sort((p, q) => p - q);
+    return { p95: x[Math.floor(x.length * 0.95)], slow: x.filter(v => v > 25).length, n: x.length };
+  });
+  const smooth = f => f.p95 < 20 && f.slow <= f.n * 0.03;
+  await page.bringToFront();
+  let frames = await measureFrames();
+  if (!smooth(frames)) { console.log(`  (frame pacing p95 ${frames.p95.toFixed(1)}ms, measuring again)`); frames = await measureFrames(); }
+  assert(smooth(frames), `frame pacing p95 ${frames.p95.toFixed(1)}ms, ${frames.slow}/${frames.n} frames > 25ms`);
 
   // Network failures are caught via 'response' above; drop their duplicate console lines
   const real = errors.filter(e => !e.startsWith('console: Failed to load resource'));

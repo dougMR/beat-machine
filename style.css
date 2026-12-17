@@ -53,6 +53,7 @@ button.on {
 
 .mega-drum-machine {
     height: 100%;
+    height: 100dvh; /* the visible height, excluding mobile browser toolbars */
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -218,6 +219,7 @@ button.on {
     border-radius: 2rem;
     border: 3px solid #111;
     transition: all 0.3s;
+    cursor: pointer; /* every light is also a button */
 }
 .light.on {
     transition: all 0.2s;
@@ -1209,4 +1211,296 @@ section#keys-help-panel .close:hover {
 }
 #tooltip.on {
     opacity: 1;
+}
+
+/* Rewind / undo / redo, beside the lights */
+#history-tools {
+    display: flex;
+    gap: 0.5rem;
+    margin-left: 0.5rem;
+}
+#history-tools button {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border-radius: 0.5rem;
+    border: 2px solid #111;
+    background: rgba(0, 0, 0, 0.45);
+    color: gold;
+    font-size: 1rem;
+    line-height: 1;
+    box-shadow: 0.2rem 0.2rem 0.4rem -0.2rem rgba(0, 0, 0, 0.6);
+    cursor: pointer;
+}
+#history-tools button:hover:not(:disabled) {
+    color: white;
+    box-shadow: 0 0 0.5rem gold;
+}
+#history-tools button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+/* ---------- Touch screens ---------- */
+@media (hover: none) and (pointer: coarse) {
+    /* no double-tap zoom or long-press text selection on the instrument */
+    .key,
+    .light,
+    button,
+    select,
+    #track,
+    #playhead-gutter {
+        touch-action: manipulation;
+    }
+    #drumpad,
+    #track,
+    #track-tools {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+    }
+    /* key letters mean nothing without a keyboard */
+    .key kbd {
+        display: none;
+    }
+    .key .sound {
+        display: block;
+        padding: 0.9rem 0;
+        font-size: 0.8rem;
+    }
+    /* a finger-sized tap area around each note; the dot stays small */
+    .beat-icon::before {
+        content: "";
+        position: absolute;
+        inset: -11px;
+    }
+}
+
+/* ---------- Phone layout (src/ui/dom.js COMPACT_QUERY) ---------- */
+@media (max-width: 700px), (max-height: 500px) {
+    /* safety net: if a very small screen still can't fit everything, scroll rather than cut off */
+    .mega-drum-machine {
+        overflow-y: auto;
+    }
+    .mega-drum-machine header {
+        padding: 0.5rem 1rem 0.4rem;
+    }
+    .mega-drum-machine main {
+        --bevel-size: 6px;
+    }
+    .mega-drum-machine #help-icon,
+    .mega-drum-machine #key-help-icon {
+        top: 0.5rem;
+        right: 0.5rem;
+        width: 1.2rem;
+        height: 1.2rem;
+        font-size: 0.8rem;
+    }
+    .mega-drum-machine #key-help-icon {
+        top: 2.4rem;
+    }
+    #drumpad {
+        width: 100%;
+    }
+    #sliders {
+        width: 100%;
+        box-sizing: border-box;
+        gap: 0.75rem;
+        margin-top: 0.25rem;
+        padding: 0 2.5rem 0 0.25rem; /* clear of the ? icons */
+    }
+    .slidecontainer {
+        width: auto;
+        flex: 1;
+        min-width: 0;
+    }
+    /* volume: horizontal, beside Tempo and Measures (moved there by noteVolume.js) */
+    #note-volume {
+        position: static;
+        flex: 1;
+        min-width: 0;
+        width: auto;
+        transform: none;
+    }
+    #note-volume .info {
+        position: static;
+        transform: none;
+        justify-content: space-between;
+    }
+    #note-volume .slider {
+        writing-mode: horizontal-tb;
+        direction: ltr;
+        width: 100%;
+        height: var(--slider-track-width);
+    }
+    #lights {
+        gap: 0.9rem;
+        margin: 1.5vh 0;
+    }
+    #history-tools {
+        gap: 0.35rem;
+        margin-left: 0;
+    }
+    #keys {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+    }
+    .key {
+        flex: 0 0 calc(25% - 6px);
+        box-sizing: border-box;
+        min-width: 0;
+        margin: 0;
+        padding: 0.25rem;
+        overflow: hidden;
+    }
+    .key kbd {
+        font-size: 1.4rem;
+    }
+    .key .sound {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    #counter {
+        font-size: 0.65rem;
+        padding: 0.15rem 0.5rem;
+    }
+    #track {
+        min-height: 150px;
+    }
+    /* toolbar: groups wrap onto more rows, and so do controls inside a group */
+    #track-tools {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.35rem;
+        padding: 0.35rem;
+    }
+    #track-tools > * {
+        flex: 0 1 auto;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        padding: 0.3rem 0.45rem;
+    }
+    #track-tools button,
+    #track-tools select {
+        white-space: nowrap;
+    }
+    /* panels: pinned to the screen, above the (now taller) toolbar */
+    #track-tools #sample-selector-panel,
+    #track-tools #user-samples-panel {
+        position: fixed;
+        left: 0.5rem;
+        right: 0.5rem;
+        top: 0.5rem;
+        bottom: auto;
+        width: auto;
+        max-height: 70vh;
+    }
+}
+
+/* Landscape phone: no header; sliders and lights share a row; pads in one row */
+@media (max-height: 500px) and (orientation: landscape) {
+    .mega-drum-machine header {
+        display: none;
+    }
+    #drumpad {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        grid-template-areas: "sliders lights" "keys keys" "counter counter";
+        align-items: center;
+        column-gap: 1rem;
+    }
+    #sliders {
+        grid-area: sliders;
+        margin: 0;
+    }
+    #lights {
+        grid-area: lights;
+        margin: 0;
+        gap: 0.6rem;
+        padding-right: 2.25rem; /* clear of the ? icons */
+    }
+    #keys {
+        grid-area: keys;
+        flex-wrap: nowrap;
+        margin: 0.4rem 0 0.2rem;
+    }
+    #keys + * {
+        grid-area: counter;
+        justify-self: center;
+    }
+    .key {
+        flex: 1 1 0;
+    }
+    .key kbd {
+        font-size: 1.1rem;
+    }
+    .key .sound {
+        font-size: 0.6rem;
+    }
+    #track {
+        min-height: 110px;
+    }
+    /* keep the wrapped toolbar to two rows */
+    #track-tools {
+        gap: 0.25rem;
+        padding: 0.2rem 0.35rem;
+    }
+    #track-tools > * {
+        gap: 0.25rem;
+        padding: 0.2rem 0.3rem;
+    }
+    #track-tools button,
+    #track-tools select {
+        padding: 0.2rem 0.4rem;
+    }
+}
+
+/* Small phones (e.g. 360×740): shorter pads and a tighter toolbar so it all fits */
+@media (max-width: 700px) and (max-height: 760px) {
+    .key .sound {
+        padding: 0.55rem 0;
+    }
+    #track-tools {
+        gap: 0.25rem;
+        padding: 0.2rem 0.3rem;
+    }
+    #track-tools > * {
+        gap: 0.25rem;
+        padding: 0.2rem 0.3rem;
+    }
+    #track-tools button,
+    #track-tools select {
+        padding: 0.2rem 0.4rem;
+    }
+}
+
+/* Short phones (iPhone SE 375×667 and smaller): smaller header, shorter pads */
+@media (max-width: 700px) and (max-height: 700px) {
+    .mega-drum-machine header {
+        padding: 0.3rem 0.75rem 0.25rem;
+    }
+    .mega-drum-machine header .title {
+        font-size: 1.5rem;
+    }
+    .key .sound {
+        padding: 0.35rem 0;
+    }
+    #lights {
+        margin: 0.5vh 0;
+    }
+}
+
+/* Narrow phones (360px): tighten the lights row so the history buttons fit */
+@media (max-width: 380px) {
+    #lights {
+        gap: 0.55rem;
+    }
+    #history-tools button {
+        width: 1.75rem;
+        height: 1.75rem;
+        font-size: 0.85rem;
+    }
 }

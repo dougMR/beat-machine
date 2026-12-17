@@ -3,6 +3,7 @@ import { state, on } from "../store.js";
 import { allLibraries } from "../data/libraries.js";
 import { PRESETS } from "../data/presets.js";
 import { hasClip } from "../core/clipboard.js";
+import { canUndo, canRedo } from "../core/history.js";
 import * as actions from "../actions.js";
 import { $, flash, blurActive } from "./dom.js";
 import { openUserSamples } from "./userSamplesPanel.js";
@@ -59,6 +60,22 @@ const renderTiming = () => {
 
 export const initControls = () => {
     // Lights double as buttons
+    lights.beat.addEventListener("pointerdown", actions.togglePlay);
+
+    // Rewind / undo / redo buttons (the keyboard-only commands, for touch screens)
+    const historyButtons = { rewind: $("#rewind-button"), undo: $("#undo-button"), redo: $("#redo-button") };
+    for (const [name, button] of Object.entries(historyButtons)) {
+        button.addEventListener("click", () => {
+            actions[name]();
+            blurActive();
+        });
+    }
+    const renderHistory = () => {
+        historyButtons.undo.disabled = !canUndo();
+        historyButtons.redo.disabled = !canRedo();
+    };
+    on("history", renderHistory);
+    renderHistory();
     lights.rec.addEventListener("pointerdown", actions.toggleRecording);
     lights.clear.addEventListener("pointerdown", actions.cut);
     lights.quantize.addEventListener("pointerdown", actions.toggleQuantize);

@@ -18,10 +18,17 @@ import { initTooltips } from "./ui/tooltip.js";
 
 engine.load([...allSamples(), TICK]);
 
-// The AudioContext can only start after a user gesture.
-const unlockAudio = () => engine.resume();
-window.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });
-window.addEventListener("keydown", unlockAudio, { once: true, capture: true });
+// The AudioContext can only start after a user gesture. iOS doesn't count a
+// finger's pointerdown as one (only pointerup / touchend / click), so listen for
+// all of them and stop once audio is actually running.
+const UNLOCK_EVENTS = ["pointerdown", "pointerup", "touchend", "click", "keydown"];
+const unlockAudio = async () => {
+    await engine.resume().catch(() => {});
+    if (engine.isRunning()) for (const type of UNLOCK_EVENTS) window.removeEventListener(type, unlockAudio, true);
+};
+for (const type of UNLOCK_EVENTS) window.addEventListener(type, unlockAudio, true);
+// iOS: play even with the ringer switch on silent (Safari 16.4+).
+if (navigator.audioSession) navigator.audioSession.type = "playback";
 
 initPads();
 initTrack();
